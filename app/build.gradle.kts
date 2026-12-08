@@ -16,8 +16,8 @@ android {
         minSdk = 26
         // Keep the target compatible with Android 11 while using the newer compile SDK.
         targetSdk = 32
-        versionCode = 11
-        versionName = "0.3.8"
+        versionCode = 12
+        versionName = "0.3.9"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
     }
