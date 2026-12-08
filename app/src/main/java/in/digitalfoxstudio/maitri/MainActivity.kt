@@ -74,7 +74,6 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 MaitriGoogleLogin(
-                    signOut = { lifecycleScope.launch { sessionStore.clear() } },
                     googleSignIn = { callback ->
                         googleCallback = callback
                         runCatching { auth.startGoogleSignIn(this@MainActivity) }
@@ -89,7 +88,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MaitriGoogleLogin(
-    signOut: () -> Unit,
     googleSignIn: (((Result<AuthSession>) -> Unit) -> Unit)
 ) {
     var busy by remember { mutableStateOf(false) }
@@ -204,15 +202,12 @@ private fun MaitriGoogleLogin(
                             session?.email.orEmpty(),
                             color = Ink, textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(22.dp))
-                        OutlinedButton(
-                            onClick = {
-                                signOut()
-                                session = null
-                                message = null
-                            },
-                            shape = RoundedCornerShape(14.dp)
-                        ) { Text("Sign out") }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Your Google account is connected to Maitri.",
+                            color = Ink.copy(alpha = .62f), fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
