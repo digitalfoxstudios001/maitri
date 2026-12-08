@@ -46,15 +46,8 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         val posts = safeRows(
             "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id,reaction),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30"
         )
-        val requests = safeRows(
-            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
-        )
-        val conversations = safeRows("rpc/get_my_direct_chats")
-        conversations.forEach { row ->
-            val avatar = row.optString("peer_avatar_url")
-            if (avatar.startsWith("maitri-media:")) row.put("peer_avatar_display_url", signStorageObject(avatar.removePrefix("maitri-media:"), session.accessToken))
-            else row.put("peer_avatar_display_url", avatar)
-        }
+        val requests = runCatching { loadFriendRequests(session) }.getOrDefault(emptyList())
+        val conversations = runCatching { loadDirectConversations(session) }.getOrDefault(emptyList())
         hydrateAvatar(profile, session.accessToken)
         posts.forEach { post ->
             post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) }
