@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 import java.time.ZoneId
 import java.time.Instant
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -26,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +72,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableIntStateOf(0) }
+    var openConversation by remember { mutableStateOf<JSONObject?>(null) }
     var showComposer by remember { mutableStateOf(false) }
     var postText by remember { mutableStateOf("") }
     var postAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -156,6 +159,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
         }
     }
     LaunchedEffect(session.userId) { reload() }
+    BackHandler(enabled = selected == 2 && openConversation != null) { openConversation = null }
 
     if (updateDialog) {
         val info = updateInfo
@@ -296,7 +300,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
             DashboardHeader(
                 title = when (selected) {
                     1 -> "Friends"
-                    2 -> "Messages"
+                    2 -> if (openConversation == null) "Messages" else "Conversation"
                     3 -> "Buddhist places"
                     4 -> "Buddhist calendar"
                     5 -> "My profile"
@@ -334,7 +338,11 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             onOpenCalendar = { selected = 4 }
                         )
                         1 -> FriendsContent(data.friendRequests, session.userId)
-                        2 -> ChatsContent(data.conversations)
+                        2 -> {
+                            val active = openConversation
+                            if (active == null) ChatsContent(data.conversations) { openConversation = it }
+                            else ChatThreadContent(session, repository, active) { openConversation = null }
+                        }
                         3 -> PlacesContent(data.places)
                         4 -> CalendarContent(data.events)
                         else -> ProfileContent(data.profile, session, repository, onRefresh = { reload() }, onLogout = onLogout)
@@ -704,85 +712,21 @@ private fun RequestCard(item: JSONObject, subtitle: String) {
 }
 
 @Composable
-private fun ChatsContent(conversations: List<JSONObject>) {
-    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000)
-            clockNow = System.currentTimeMillis()
-        }
-    }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionHeading("Your conversations", "Private spaces for meaningful connections")
-                Text("Stay close to the people who matter.", color = Muted, fontSize = 12.sp)
-            }
-        }
-        if (conversations.isEmpty()) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(2.dp)
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        Surface(shape = CircleShape, color = Gold.copy(alpha = .18f), modifier = Modifier.size(64.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Forum, null, tint = Navy, modifier = Modifier.size(30.dp))
-                            }
-                        }
-                        Text("Your chats start here", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(
-                            "When you connect with friends and start a conversation, it will appear here.",
-                            color = Muted, fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-        }
+private fun ChatsContent(conversations: List<JSONObject>, onOpen: (JSONObject) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionHeading("Your conversations", "Private spaces for meaningful connections") }
+        if (conversations.isEmpty()) item { EmptyCard(Icons.Default.Forum, "Your chats start here", "When you connect with friends and start a conversation, it will appear here.") }
         items(conversations, key = { it.optString("conversation_id") }) { row ->
-            val conversation = row.optJSONObject("conversations")
-            val title = conversation?.optString("title").orEmpty().ifBlank { "Private chat" }
-            val createdAt = conversation?.optString("created_at").orEmpty()
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFFE8EDF5),
-                        modifier = Modifier.size(52.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Forum, null, tint = Navy, modifier = Modifier.size(24.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(13.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (conversation?.optBoolean("is_group") == true) "Group conversation" else "Private conversation",
-                            color = Muted, fontSize = 11.sp
-                        )
-                        Text(
-                            "Started " + formatSocialTimestamp(createdAt, clockNow),
-                            color = Blue, fontSize = 10.sp, fontWeight = FontWeight.Medium
-                        )
+            val conv = row.optJSONObject("conversations")
+            val title = conv?.optString("title").orEmpty().ifBlank { "Private chat" }
+            Card(Modifier.fillMaxWidth().clickable { onOpen(row) }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(2.dp)) {
+                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color(0xFFE8EDF5), modifier = Modifier.size(50.dp)) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Forum, null, tint = Navy) } }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, color = Navy, fontWeight = FontWeight.Bold)
+                        Text(if (conv?.optBoolean("is_group") == true) "Group conversation" else "Private conversation", color = Muted, fontSize = 11.sp)
+                        Text("Started " + formatSocialTimestamp(conv?.optString("created_at").orEmpty()), color = Blue, fontSize = 10.sp)
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
@@ -791,6 +735,65 @@ private fun ChatsContent(conversations: List<JSONObject>) {
     }
 }
 
+@Composable
+private fun ChatThreadContent(session: AuthSession, repository: DashboardRepository, conversation: JSONObject, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val chatId = conversation.optString("conversation_id")
+    val title = conversation.optJSONObject("conversations")?.optString("title").orEmpty().ifBlank { "Private chat" }
+    var messages by remember(chatId) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    fun refresh() {
+        scope.launch {
+            runCatching { repository.loadMessages(session, chatId) }
+                .onSuccess { messages = it; errorText = null }
+                .onFailure { errorText = it.message ?: "Could not load messages." }
+        }
+    }
+    LaunchedEffect(chatId) { refresh(); while (true) { delay(15000); refresh() } }
+    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
+    Column(Modifier.fillMaxSize().background(Cream)) {
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Navy) }
+            Icon(Icons.Default.Forum, null, tint = Gold)
+            Spacer(Modifier.width(10.dp))
+            Text(title, color = Navy, fontWeight = FontWeight.Bold)
+        }
+        HorizontalDivider(color = Navy.copy(alpha = .1f))
+        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (messages.isEmpty()) item { Text("A new conversation — send a kind hello.", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp)) }
+            items(messages, key = { it.optString("id") }) { msg ->
+                val mine = msg.optString("sender_id") == session.userId
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                    Surface(color = if (mine) Navy else Color.White, shape = RoundedCornerShape(18.dp), shadowElevation = 1.dp, modifier = Modifier.widthIn(max = 310.dp)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            if (!mine) Text(msg.optJSONObject("sender")?.optString("display_name").orEmpty().ifBlank { "Maitri member" }, color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(msg.optString("body"), color = if (mine) Color.White else Navy, fontSize = 14.sp)
+                            Text(formatSocialTimestamp(msg.optString("created_at")), color = if (mine) Color.White.copy(alpha = .7f) else Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.End).padding(top = 5.dp))
+                        }
+                    }
+                }
+            }
+        }
+        errorText?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
+        Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Write a message…") }, maxLines = 4, enabled = !busy, shape = RoundedCornerShape(22.dp))
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(enabled = draft.isNotBlank() && !busy, onClick = {
+                val outgoing = draft
+                busy = true
+                scope.launch {
+                    runCatching { repository.sendMessage(session, chatId, outgoing) }
+                        .onSuccess { draft = ""; refresh() }
+                        .onFailure { errorText = it.message ?: "Message could not be sent." }
+                    busy = false
+                }
+            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White) else Icon(Icons.Default.Send, "Send") }
+        }
+    }
+}
 @Composable
 private fun PlacesContent(places: List<JSONObject>) {
     val context = LocalContext.current
