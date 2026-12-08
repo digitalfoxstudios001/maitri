@@ -60,6 +60,19 @@ class AuthRepository(
         oauthPrefs.edit().remove("verifier").apply()
         sessionFrom(result, "")
     }
+
+    suspend fun signOut(session: AuthSession) = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL + "/auth/v1/logout")
+            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Authorization", "Bearer ${session.accessToken}")
+            .post(ByteArray(0).toRequestBody(jsonType))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Server sign-out failed (${response.code}).")
+        }
+    }
+
     suspend fun refreshSession(session: AuthSession): AuthSession = withContext(Dispatchers.IO) {
         val result = execute(
             "/auth/v1/token?grant_type=refresh_token",
