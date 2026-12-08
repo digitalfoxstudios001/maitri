@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.compose.runtime.*
@@ -685,6 +687,14 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val avatar = author?.optString("avatar_display_url").orEmpty().ifBlank { author?.optString("avatar_url").orEmpty() }.ifBlank { if (isOwnPost) currentProfile.optString("avatar_display_url").ifBlank { currentProfile.optString("avatar_url") } else "" }
     val body = post.optString("body")
     val attachments = post.optJSONArray("attachments")
+    val imageAttachments = (0 until (attachments?.length() ?: 0)).mapNotNull { index ->
+        attachments?.optJSONObject(index)?.let { item ->
+            val mime = item.optString("mime_type")
+            val url = item.optString("signed_url")
+            if (mime.startsWith("image/") && url.isNotBlank()) item else null
+        }
+    }
+    val imagePagerState = rememberPagerState(pageCount = { imageAttachments.size })
     val textOnly = (attachments == null || attachments.length() == 0) && body.isNotBlank()
     val variant = post.optString("id").hashCode().ushr(1) % 3
     val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF5F4FF); else -> Color(0xFFFFF7EF) }
@@ -713,28 +723,56 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     }
                 } else Text(body, color = Color(0xFF26364A), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 17.dp, vertical = 7.dp))
             }
+            if (imageAttachments.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalPager(
+                        state = imagePagerState,
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        pageSpacing = 8.dp
+                    ) { page ->
+                        val image = imageAttachments[page]
+                        val url = image.optString("signed_url")
+                        AsyncImage(
+                            model = url,
+                            contentDescription = image.optString("file_name").ifBlank { "Post image ${page + 1}" },
+                            modifier = Modifier.fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    fullScreenImage = url
+                                    imageScale = 1f
+                                    imageOffsetX = 0f
+                                    imageOffsetY = 0f
+                                },
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    if (imageAttachments.size > 1) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            repeat(imageAttachments.size) { page ->
+                                Box(
+                                    Modifier.padding(horizontal = 3.dp).size(if (imagePagerState.currentPage == page) 8.dp else 6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (imagePagerState.currentPage == page) Navy else Muted.copy(alpha = .35f))
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("${imagePagerState.currentPage + 1}/${imageAttachments.size}", color = Muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
             if (attachments != null && attachments.length() > 0) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     for (index in 0 until attachments.length()) {
                         val attachment = attachments.optJSONObject(index) ?: continue
                         val mime = attachment.optString("mime_type")
                         val url = attachment.optString("signed_url")
-                        if (mime.startsWith("image/") && url.isNotBlank()) {
-                            AsyncImage(
-                                model = url,
-                                contentDescription = attachment.optString("file_name"),
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        fullScreenImage = url
-                                        imageScale = 1f
-                                        imageOffsetX = 0f
-                                        imageOffsetY = 0f
-                                    },
-                                contentScale = ContentScale.Crop
-                            )
+                        if (!mime.startsWith("image/") && url.isNotBlank()) {
+                            TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime)) }) {
+                                Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null)
+                                Text(attachment.optString("file_name").ifBlank { "Open attachment" })
+                            }
                         }
-                        else if (url.isNotBlank()) TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime)) }) { Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null); Text(attachment.optString("file_name").ifBlank { "Open attachment" }) }
                     }
                 }
             }
