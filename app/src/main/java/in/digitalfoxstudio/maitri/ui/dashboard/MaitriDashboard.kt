@@ -983,6 +983,7 @@ private fun ChatThreadContent(
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var showAttachmentMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     suspend fun loadNow() {
         runCatching { repository.loadMessages(session, chatId) }
@@ -1003,7 +1004,7 @@ private fun ChatThreadContent(
         }
     }
     val chatStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        attachmentPicker.launch(attachmentMimeTypes)
+        attachmentPicker.launch(arrayOf("image/*"))
     }
     LaunchedEffect(chatId) {
         loadNow()
@@ -1041,11 +1042,28 @@ private fun ChatThreadContent(
         }
         errorText?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
         Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = !busy, onClick = {
-                if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) chatStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                else attachmentPicker.launch(attachmentMimeTypes)
-            }) {
-                Icon(Icons.Default.AttachFile, "Attach photo, video or file", tint = Navy)
+            Box {
+                IconButton(enabled = !busy, onClick = { showAttachmentMenu = true }) {
+                    Icon(Icons.Default.AttachFile, "Attach photo, video or file", tint = Navy)
+                }
+                DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Photo") }, leadingIcon = { Icon(Icons.Default.Photo, null) },
+                        onClick = {
+                            showAttachmentMenu = false
+                            if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) chatStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                            else attachmentPicker.launch(arrayOf("image/*"))
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Video") }, leadingIcon = { Icon(Icons.Default.VideoLibrary, null) },
+                        onClick = { showAttachmentMenu = false; attachmentPicker.launch(arrayOf("video/*")) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Document") }, leadingIcon = { Icon(Icons.Default.InsertDriveFile, null) },
+                        onClick = { showAttachmentMenu = false; attachmentPicker.launch(arrayOf("application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) }
+                    )
+                }
             }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4, enabled = !busy, shape = RoundedCornerShape(22.dp))
             Spacer(Modifier.width(7.dp))
