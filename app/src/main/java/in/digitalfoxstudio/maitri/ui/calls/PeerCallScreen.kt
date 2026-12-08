@@ -169,6 +169,10 @@ fun PeerCallScreen(
             }
             delay(1400)
         }
+        if (status == "Call ended" || status == "Call declined" || status.startsWith("No answer")) {
+            delay(1400)
+            onClose()
+        }
     }
 
     DisposableEffect(engine) {
