@@ -32,23 +32,23 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         val posts = getArray(
             "posts?select=id,author_id,body,media_path,visibility,created_at,profiles!posts_author_id_fkey(display_name,username,avatar_url)&order=created_at.desc&limit=30",
             session.accessToken
-        )
+        ).toObjectList()
         val requests = getArray(
             "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50",
             session.accessToken
-        )
+        ).toObjectList()
         val conversations = getArray(
             "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at)&user_id=eq.${session.userId}&order=joined_at.desc&limit=30",
             session.accessToken
-        )
+        ).toObjectList()
         val places = getArray(
             "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls&is_published=eq.true&order=name.asc&limit=100",
             session.accessToken
-        )
+        ).toObjectList()
         val events = getArray(
             "calendar_events?select=id,title,title_hi,title_pali,description,event_date,event_type,tradition_note,source_name&is_published=eq.true&order=event_date.asc&limit=100",
             session.accessToken
-        )
+        ).toObjectList()
         DashboardSnapshot(profile, posts, requests, conversations, places, events)
     }
 
@@ -123,3 +123,6 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         }
     }
 }
+
+private fun JSONArray.toObjectList(): List<JSONObject> =
+    (0 until length()).mapNotNull { index -> optJSONObject(index) }
