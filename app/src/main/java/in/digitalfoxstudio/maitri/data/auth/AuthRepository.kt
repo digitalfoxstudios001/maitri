@@ -20,7 +20,9 @@ data class AuthSession(
     val accessToken: String,
     val refreshToken: String,
     val email: String,
-    val userId: String
+    val userId: String,
+    val fullName: String = "",
+    val googlePhotoUrl: String = ""
 )
 
 class AuthRepository(
@@ -103,7 +105,11 @@ class AuthRepository(
             accessToken = access,
             refreshToken = refresh,
             email = user.optString("email").ifBlank { user.optString("phone", identifier) },
-            userId = user.optString("id")
+            userId = user.optString("id"),
+            fullName = user.optJSONObject("user_metadata")?.optString("full_name")
+                ?.ifBlank { user.optJSONObject("user_metadata")?.optString("name").orEmpty() }.orEmpty(),
+            googlePhotoUrl = user.optJSONObject("user_metadata")?.optString("avatar_url")
+                ?.ifBlank { user.optJSONObject("user_metadata")?.optString("picture").orEmpty() }.orEmpty()
         )
     }
 
