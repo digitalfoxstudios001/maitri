@@ -34,7 +34,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
         val profile = ensureProfile(session)
         val posts = getArray(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id)&order=created_at.desc&limit=30",
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30",
             session.accessToken
         ).toObjectList()
         val requests = getArray(
