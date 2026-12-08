@@ -21,9 +21,7 @@ data class DashboardSnapshot(
     val profile: JSONObject,
     val posts: List<JSONObject>,
     val friendRequests: List<JSONObject>,
-    val conversations: List<JSONObject>,
-    val places: List<JSONObject>,
-    val events: List<JSONObject>
+    val conversations: List<JSONObject>
 )
 
 class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
@@ -57,8 +55,6 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             if (avatar.startsWith("maitri-media:")) row.put("peer_avatar_display_url", signStorageObject(avatar.removePrefix("maitri-media:"), session.accessToken))
             else row.put("peer_avatar_display_url", avatar)
         }
-        val places = emptyList<JSONObject>()
-        val events = emptyList<JSONObject>()
         hydrateAvatar(profile, session.accessToken)
         posts.forEach { post ->
             post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) }
@@ -71,7 +67,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
                 }
             }
         }
-        DashboardSnapshot(profile, posts, requests, conversations, places, events)
+        DashboardSnapshot(profile, posts, requests, conversations)
     }
 
 
