@@ -1152,14 +1152,14 @@ private fun PublicProfileDialog(profile: JSONObject, session: AuthSession, repos
             Text("@" + profile.optString("username"), color = Muted)
             Text(profile.optString("bio"), color = Navy)
             listOf(
-                "Date of birth" to profile.optString("date_of_birth"),
-                "Anniversary" to profile.optString("anniversary_date"),
-                "Relationship" to (profile.optString("relationship_status") + if (profile.optString("partner_name").isNotBlank()) " · " + profile.optString("partner_name") else ""),
-                "Hometown" to profile.optString("hometown"),
-                "Current city" to profile.optString("current_city"),
-                "Education" to profile.optString("education"),
-                "Work" to profile.optString("work"),
-                "Interests" to profile.optString("interests")
+                "Date of birth" to if (profile.optBoolean("show_date_of_birth")) profile.optString("date_of_birth") else "",
+                "Anniversary" to if (profile.optBoolean("show_anniversary_date")) profile.optString("anniversary_date") else "",
+                "Relationship" to if (profile.optBoolean("show_relationship_status")) profile.optString("relationship_status") + if (profile.optString("partner_name").isNotBlank()) " · " + profile.optString("partner_name") else "" else "",
+                "Hometown" to if (profile.optBoolean("show_hometown")) profile.optString("hometown") else "",
+                "Current city" to if (profile.optBoolean("show_current_city")) profile.optString("current_city") else "",
+                "Education" to if (profile.optBoolean("show_education")) profile.optString("education") else "",
+                "Work" to if (profile.optBoolean("show_work")) profile.optString("work") else "",
+                "Interests" to if (profile.optBoolean("show_interests")) profile.optString("interests") else ""
             ).filter { it.second.isNotBlank() && it.second != "null" }.forEach { (label, value) ->
                 Text("$label: $value", color = Muted, fontSize = 11.sp)
             }
