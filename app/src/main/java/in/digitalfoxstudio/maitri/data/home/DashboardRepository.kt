@@ -67,7 +67,22 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             "profiles?select=id,username,display_name,bio,avatar_url,preferred_language&id=eq.${session.userId}&limit=1",
             session.accessToken
         )
-        if (existing.length() > 0) return existing.getJSONObject(0)
+        if (existing.length() > 0) {
+            val current = existing.getJSONObject(0)
+            val updates = JSONObject()
+            if (current.optString("display_name").isBlank() && session.fullName.isNotBlank()) {
+                updates.put("display_name", session.fullName)
+            }
+            if (current.optString("avatar_url").isBlank() && session.googlePhotoUrl.isNotBlank()) {
+                updates.put("avatar_url", session.googlePhotoUrl)
+            }
+            if (updates.length() > 0) {
+                request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH", updates.toString(), "return=minimal")
+                current.put("display_name", updates.optString("display_name", current.optString("display_name")))
+                current.put("avatar_url", updates.optString("avatar_url", current.optString("avatar_url")))
+            }
+            return current
+        }
 
         val local = session.email.substringBefore("@").lowercase()
             .replace(Regex("[^a-z0-9_]"), "").take(18).ifBlank { "maitri_user" }
@@ -77,8 +92,10 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         val payload = JSONObject()
             .put("id", session.userId)
             .put("username", "${local}_${suffix}")
-            .put("display_name", display.ifBlank { "Maitri Member" })
+            .put("display_name", session.fullName.ifBlank { display.ifBlank { "Maitri Member" } })
+            .put("avatar_url", session.googlePhotoUrl.ifBlank { JSONObject.NULL })
             .put("preferred_language", "hi")
+            .put("avatar_url", session.googlePhotoUrl.ifBlank { JSONObject.NULL })
         val response = request(
             "profiles",
             session.accessToken,
@@ -111,6 +128,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         if (prefer != null) builder.addHeader("Prefer", prefer)
         when (method) {
             "POST" -> builder.post((body ?: "{}").toRequestBody(jsonType))
+            "PATCH" -> builder.patch((body ?: "{}").toRequestBody(jsonType))
             else -> builder.get()
         }
         client.newCall(builder.build()).execute().use { response ->
