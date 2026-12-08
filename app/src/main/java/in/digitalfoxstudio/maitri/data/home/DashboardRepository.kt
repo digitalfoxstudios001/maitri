@@ -134,7 +134,9 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             .put("conversation_id", conversationId)
             .put("sender_id", session.userId)
             .put("body", clean)
-        request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
+        val response = request("messages", session.accessToken, "POST", payload.toString(), "return=representation")
+        val messageId = JSONArray(response).optJSONObject(0)?.optString("id").orEmpty()
+        if (messageId.isNotBlank()) runCatching { PushDispatchRepository.notify(session, "chat_message", messageId) }
     }
 
     suspend fun sendMessageAttachment(
@@ -171,7 +173,9 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         val payload = JSONObject().put("conversation_id", conversationId)
             .put("sender_id", session.userId).put("body", body.trim())
             .put("media_path", path).put("media_type", mime).put("file_name", fileName.take(180))
-        request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
+        val response = request("messages", session.accessToken, "POST", payload.toString(), "return=representation")
+        val messageId = JSONArray(response).optJSONObject(0)?.optString("id").orEmpty()
+        if (messageId.isNotBlank()) runCatching { PushDispatchRepository.notify(session, "chat_message", messageId) }
     }
 
     suspend fun updateProfile(
