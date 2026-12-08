@@ -66,3 +66,23 @@ using (bucket_id='maitri-media' and (storage.foldername(name))[2]='messages'
 
 alter table public.messages add column if not exists media_type text;
 alter table public.messages add column if not exists file_name text;
+
+create or replace function public.send_friend_request(p_receiver_id uuid)
+returns uuid language plpgsql security definer set search_path=public
+as $$
+declare v_sender_id uuid := auth.uid(); v_id uuid;
+begin
+  if v_sender_id is null then raise exception 'Authentication required'; end if;
+  if p_receiver_id is null or p_receiver_id=v_sender_id then raise exception 'Choose another member'; end if;
+  if not exists(select 1 from public.profiles p where p.id=p_receiver_id) then raise exception 'This member is not available'; end if;
+  if exists(select 1 from public.user_blocks b where (b.blocker_id=v_sender_id and b.blocked_id=p_receiver_id) or (b.blocker_id=p_receiver_id and b.blocked_id=v_sender_id)) then raise exception 'You cannot send a request to this member'; end if;
+  if exists(select 1 from public.friend_requests f where f.status='accepted' and ((f.sender_id=v_sender_id and f.receiver_id=p_receiver_id) or (f.sender_id=p_receiver_id and f.receiver_id=v_sender_id))) then raise exception 'You are already friends'; end if;
+  if exists(select 1 from public.friend_requests f where f.status='pending' and ((f.sender_id=v_sender_id and f.receiver_id=p_receiver_id) or (f.sender_id=p_receiver_id and f.receiver_id=v_sender_id))) then raise exception 'A friend request is already pending'; end if;
+  select f.id into v_id from public.friend_requests f where f.sender_id=v_sender_id and f.receiver_id=p_receiver_id and f.status in ('declined','cancelled') order by f.created_at desc limit 1;
+  if v_id is not null then update public.friend_requests set status='pending',updated_at=now() where id=v_id; return v_id; end if;
+  insert into public.friend_requests(sender_id,receiver_id,status) values(v_sender_id,p_receiver_id,'pending') returning id into v_id;
+  return v_id;
+end;
+$$;
+revoke all on function public.send_friend_request(uuid) from public;
+grant execute on function public.send_friend_request(uuid) to authenticated;
