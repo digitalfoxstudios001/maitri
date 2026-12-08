@@ -485,7 +485,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             data = data,
                             session = session,
                             repository = repository,
-                            onCompose = { showComposer = true },
+                            onRefresh = { reload() },
                             onSearchFriends = { query -> friendsInitialQuery = query; selected = 1 },
                             onOpenProfile = { selectedProfile = it }
                         )
@@ -512,7 +512,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                                 }
                             )
                         }
-                        else -> ProfileContent(data.profile, session, repository, onRefresh = { reload() }, onLogout = onLogout)
+                        else -> ProfileContent(data.profile, data.posts, session, repository, onRefresh = { reload() }, onLogout = onLogout)
                     }
                 }
             }
@@ -585,7 +585,7 @@ private fun HomeContent(
     data: DashboardSnapshot,
     session: AuthSession,
     repository: DashboardRepository,
-    onCompose: () -> Unit,
+    onRefresh: () -> Unit,
     onSearchFriends: (String) -> Unit,
     onOpenProfile: (JSONObject) -> Unit
 ) {
@@ -603,47 +603,26 @@ private fun HomeContent(
             }
         }
         item {
-            OutlinedTextField(
-                value = friendQuery,
-                onValueChange = { friendQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("Search friends by name or @username") },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Navy) },
-                trailingIcon = {
-                    IconButton(onClick = { onSearchFriends(friendQuery.trim()) }) {
-                        Icon(Icons.Default.ArrowForward, "Search friends", tint = Navy)
-                    }
-                }
-            )
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onCompose),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(2.dp)
-            ) {
-                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(42.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Edit, null, tint = Navy) }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("What's on your mind?", color = Navy, fontWeight = FontWeight.SemiBold)
-                        Text("Share a post, photo or video", color = Muted, fontSize = 11.sp)
-                    }
-                    Icon(Icons.Default.AddCircle, null, tint = Gold, modifier = Modifier.size(28.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = friendQuery, onValueChange = { friendQuery = it },
+                    modifier = Modifier.weight(1f).height(52.dp), singleLine = true, shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("Search friends") },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Navy, modifier = Modifier.size(19.dp)) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp))
+                FilledIconButton(onClick = { onSearchFriends(friendQuery.trim()) }, modifier = Modifier.size(48.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Navy)) {
+                    Icon(Icons.Default.Search, "Search friends", tint = Color.White)
                 }
             }
+        }
+        item {
         }
         item { SectionHeading("Posts", "Updates from your Maitri community") }
         if (data.posts.isEmpty()) {
             item { EmptyCard(Icons.Default.DynamicFeed, "Your feed is waiting", "Be the first to share a thought, photo or moment.") }
         } else {
             items(data.posts, key = { it.optString("id") }) { post ->
-                PostCard(post, session, data.profile, repository, onOpenProfile)
+                PostCard(post, session, data.profile, repository, onOpenProfile, onRefresh)
             }
         }
         item { Text("A community rooted in friendship and compassion", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
@@ -682,7 +661,7 @@ private fun SectionHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSONObject, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit) {
+private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSONObject, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit, onRefresh: () -> Unit) {
     val currentUserId = session.userId
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -708,6 +687,11 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     var commentBusy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var showReactionPicker by remember { mutableStateOf(false) }
+    var showPostMenu by remember { mutableStateOf(false) }
+    var showEditPost by remember { mutableStateOf(false) }
+    var confirmDeletePost by remember { mutableStateOf(false) }
+    var postBusy by remember { mutableStateOf(false) }
+    var editedBody by remember(post.optString("id")) { mutableStateOf(post.optString("body")) }
     val author = post.optJSONObject("author") ?: post.optJSONObject("profiles")
     val isOwnPost = post.optString("author_id") == currentUserId
     val name = author?.optString("display_name").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("display_name") else "" }.ifBlank { author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username").ifBlank { "Maitri member" } else "Maitri member" } }
@@ -739,7 +723,18 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     Text(name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("@${author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username") else "maitri_member" }}  ·  ${formatSocialTimestamp(post.optString("created_at"), clockNow)}", color = Muted, fontSize = 10.sp)
                 }
-                // No inactive post menu control; every visible action should work.
+                if (isOwnPost) {
+                    Box {
+                        IconButton(onClick = { showPostMenu = true }) { Icon(Icons.Default.MoreVert, "Post options", tint = Muted) }
+                        DropdownMenu(expanded = showPostMenu, onDismissRequest = { showPostMenu = false }) {
+                            DropdownMenuItem(text = { Text("Edit post") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = { showPostMenu = false; editedBody = body; showEditPost = true })
+                            DropdownMenuItem(text = { Text("Delete post", color = Color(0xFFB3261E)) },
+                                leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFB3261E)) },
+                                onClick = { showPostMenu = false; confirmDeletePost = true })
+                        }
+                    }
+                }
             }
             if (body.isNotBlank()) {
                 if (textOnly) {
@@ -835,6 +830,39 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
             }
             actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) }
         }
+    }
+    if (showEditPost) {
+        AlertDialog(onDismissRequest = { if (!postBusy) showEditPost = false },
+            title = { Text("Edit post", color = Navy, fontWeight = FontWeight.Bold) },
+            text = { OutlinedTextField(editedBody, { editedBody = it.take(5000) }, modifier = Modifier.fillMaxWidth(),
+                minLines = 3, maxLines = 7, label = { Text("Caption") }) },
+            confirmButton = { TextButton(enabled = !postBusy && editedBody.trim().isNotBlank(), onClick = {
+                postBusy = true
+                scope.launch {
+                    runCatching { repository.updatePost(session, post.optString("id"), editedBody) }
+                        .onSuccess { showEditPost = false; onRefresh() }
+                        .onFailure { actionError = it.message ?: "Could not update this post." }
+                    postBusy = false
+                }
+            }) { Text(if (postBusy) "Saving…" else "Save") } },
+            dismissButton = { TextButton(enabled = !postBusy, onClick = { showEditPost = false }) { Text("Cancel") } },
+            containerColor = Cream)
+    }
+    if (confirmDeletePost) {
+        AlertDialog(onDismissRequest = { if (!postBusy) confirmDeletePost = false },
+            title = { Text("Delete this post?", color = Navy, fontWeight = FontWeight.Bold) },
+            text = { Text("This will permanently delete your post and its attached media.") },
+            confirmButton = { TextButton(enabled = !postBusy, onClick = {
+                postBusy = true
+                scope.launch {
+                    runCatching { repository.deletePost(session, post.optString("id")) }
+                        .onSuccess { confirmDeletePost = false; onRefresh() }
+                        .onFailure { actionError = it.message ?: "Could not delete this post." }
+                    postBusy = false
+                }
+            }) { Text(if (postBusy) "Deleting…" else "Delete", color = Color(0xFFB3261E)) } },
+            dismissButton = { TextButton(enabled = !postBusy, onClick = { confirmDeletePost = false }) { Text("Cancel") } },
+            containerColor = Cream)
     }
     fullScreenImage?.let { imageUrl ->
         androidx.compose.ui.window.Dialog(
@@ -1279,6 +1307,7 @@ private fun ChatThreadContent(
 @Composable
 private fun ProfileContent(
     profile: JSONObject,
+    posts: List<JSONObject>,
     session: AuthSession,
     repository: DashboardRepository,
     onRefresh: () -> Unit,
@@ -1298,6 +1327,16 @@ private fun ProfileContent(
     var bio by remember(profile.optString("bio")) { mutableStateOf(profile.optString("bio")) }
     var privateProfile by remember(profile.optBoolean("is_private")) { mutableStateOf(profile.optBoolean("is_private")) }
     var language by remember(profile.optString("preferred_language")) { mutableStateOf(profile.optString("preferred_language").ifBlank { "hi" }) }
+    var dateOfBirth by remember(profile.optString("date_of_birth")) { mutableStateOf(profile.optString("date_of_birth").take(10).takeUnless { it == "null" }.orEmpty()) }
+    var anniversaryDate by remember(profile.optString("anniversary_date")) { mutableStateOf(profile.optString("anniversary_date").take(10).takeUnless { it == "null" }.orEmpty()) }
+    var relationshipStatus by remember(profile.optString("relationship_status")) { mutableStateOf(profile.optString("relationship_status")) }
+    var partnerName by remember(profile.optString("partner_name")) { mutableStateOf(profile.optString("partner_name")) }
+    var hometown by remember(profile.optString("hometown")) { mutableStateOf(profile.optString("hometown")) }
+    var currentCity by remember(profile.optString("current_city")) { mutableStateOf(profile.optString("current_city")) }
+    var education by remember(profile.optString("education")) { mutableStateOf(profile.optString("education")) }
+    var work by remember(profile.optString("work")) { mutableStateOf(profile.optString("work")) }
+    var interests by remember(profile.optString("interests")) { mutableStateOf(profile.optString("interests")) }
+    var galleryPreview by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -1363,6 +1402,16 @@ private fun ProfileContent(
                         }
                         Switch(checked = privateProfile, onCheckedChange = { privateProfile = it })
                     }
+                    OutlinedTextField(dateOfBirth, { dateOfBirth = it.take(10) }, label = { Text("Date of birth (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(anniversaryDate, { anniversaryDate = it.take(10) }, label = { Text("Anniversary date (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(relationshipStatus, { relationshipStatus = it.take(40) }, label = { Text("Relationship status") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(partnerName, { partnerName = it.take(100) }, label = { Text("Partner name (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(hometown, { hometown = it.take(120) }, label = { Text("Hometown") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(currentCity, { currentCity = it.take(120) }, label = { Text("Current city") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(education, { education = it.take(160) }, label = { Text("Education") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(work, { work = it.take(160) }, label = { Text("Work") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(interests, { interests = it.take(500) }, label = { Text("Interests and hobbies") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3)
+                    Text("Dates use YYYY-MM-DD. Leave a date blank if you do not want to share it.", color = Muted, fontSize = 10.sp)
                     Text("Time zone", color = Navy, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${java.util.TimeZone.getDefault().id} · Automatically follows your device location/time-zone setting",
@@ -1382,7 +1431,7 @@ private fun ProfileContent(
                 TextButton(enabled = !saving, onClick = {
                     saving = true
                     scope.launch {
-                        runCatching { repository.updateProfile(session, bio, privateProfile, language) }
+                        runCatching { repository.updateProfile(session, bio, privateProfile, language, dateOfBirth, anniversaryDate, relationshipStatus, partnerName, hometown, currentCity, education, work, interests) }
                             .onSuccess { message = "Profile settings saved."; showSettings = false; onRefresh() }
                             .onFailure { message = it.message ?: "Could not save profile settings." }
                         saving = false
@@ -1434,10 +1483,59 @@ private fun ProfileContent(
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 ProfileRow("About", bio.ifBlank { "Add a short introduction about yourself." })
+                if (dateOfBirth.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Date of birth", dateOfBirth) }
+                if (anniversaryDate.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Anniversary", anniversaryDate) }
+                if (relationshipStatus.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Relationship", relationshipStatus + if (partnerName.isNotBlank()) " · $partnerName" else "") }
+                if (hometown.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Hometown", hometown) }
+                if (currentCity.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Current city", currentCity) }
+                if (education.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Education", education) }
+                if (work.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Work", work) }
+                if (interests.isNotBlank()) { HorizontalDivider(color = Color(0xFFE9E2D4)); ProfileRow("Interests", interests) }
                 HorizontalDivider(color = Color(0xFFE9E2D4))
                 ProfileRow("Language", when (language) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
                 ProfileRow("Privacy", if (privateProfile) "Private profile" else "Public profile")
+            }
+        }
+        val galleryImages = posts.filter { it.optString("author_id") == session.userId }.flatMap { post ->
+            val attachments = post.optJSONArray("attachments")
+            (0 until (attachments?.length() ?: 0)).mapNotNull { index ->
+                val item = attachments?.optJSONObject(index) ?: return@mapNotNull null
+                val url = item.optString("signed_url")
+                if (item.optString("mime_type").startsWith("image/") && url.isNotBlank()) url else null
+            }
+        }
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("My Gallery", color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("${galleryImages.size} photos from your posts", color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.PhotoLibrary, null, tint = Gold)
+                }
+                if (galleryImages.isEmpty()) Text("Images you share in posts will appear here.", color = Muted, fontSize = 12.sp)
+                else galleryImages.chunked(3).forEach { rowImages ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        rowImages.forEach { image ->
+                            AsyncImage(model = image, contentDescription = "Your shared post image",
+                                modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable { galleryPreview = image },
+                                contentScale = ContentScale.Crop)
+                        }
+                        repeat(3 - rowImages.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        galleryPreview?.let { image ->
+            androidx.compose.ui.window.Dialog(onDismissRequest = { galleryPreview = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(image, "Full-screen gallery photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    IconButton(onClick = { galleryPreview = null }, modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)) {
+                        Icon(Icons.Default.Close, "Close gallery", tint = Color.White)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1572,22 +1670,9 @@ private data class UpdateInfo(
 private fun formatSocialTimestamp(raw: String, nowMillis: Long = System.currentTimeMillis()): String {
     if (raw.isBlank() || raw == "null") return "Time unavailable"
     return runCatching {
-        val instant = Instant.parse(raw)
-        val elapsedSeconds = ((nowMillis - instant.toEpochMilli()) / 1000L).coerceAtLeast(0L)
-        when {
-            elapsedSeconds < 60L -> "Just now"
-            elapsedSeconds < 3600L -> {
-                val minutes = (elapsedSeconds / 60L).toInt()
-                "$minutes minute" + if (minutes == 1) " ago" else "s ago"
-            }
-            elapsedSeconds < 86400L -> {
-                val hours = (elapsedSeconds / 3600L).toInt()
-                "$hours hour" + if (hours == 1) " ago" else "s ago"
-            }
-            else -> DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.getDefault())
-                .withZone(ZoneId.of(java.util.TimeZone.getDefault().id)).format(instant)
-        }
-    }.getOrElse { raw.take(16).replace("T", " ") }
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss", Locale.getDefault())
+            .withZone(ZoneId.systemDefault()).format(Instant.parse(raw))
+    }.getOrElse { raw.take(19).replace("T", " ") }
 }
 
 private fun isNewerVersion(remote: String, installed: String): Boolean {
