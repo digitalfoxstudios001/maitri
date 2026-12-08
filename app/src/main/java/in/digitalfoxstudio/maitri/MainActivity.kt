@@ -183,7 +183,7 @@ private fun MaitriGoogleLogin(
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Midnight, DeepBlue, Color(0xFF244D78)))
+            Brush.verticalGradient(listOf(Color(0xFFF7F2FF), Color(0xFFFFF4FA)))
         )
     ) {
         Column(
@@ -195,20 +195,20 @@ private fun MaitriGoogleLogin(
         ) {
             Surface(
                 Modifier.size(94.dp), shape = CircleShape,
-                color = Gold.copy(alpha = .16f),
-                border = BorderStroke(1.dp, Gold.copy(alpha = .7f))
+                color = Midnight.copy(alpha = .96f),
+                border = BorderStroke(1.dp, Gold.copy(alpha = .85f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Image(painter = painterResource(id = R.drawable.launcher_lotus_foreground), contentDescription = "Maitri lotus logo", modifier = Modifier.padding(10.dp))
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("मैत्री", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text("MAITRI", color = Color(0xFFFFD8EE), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
+            Text("मैत्री", color = Midnight, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text("MAITRI", color = DeepBlue, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
             Spacer(Modifier.height(10.dp))
             Text(
                 "Your social world in one place. Connect • Share • Belong.",
-                color = Color.White.copy(alpha = .86f), textAlign = TextAlign.Center,
+                color = Ink.copy(alpha = .78f), textAlign = TextAlign.Center,
                 fontSize = 15.sp
             )
             Spacer(Modifier.height(34.dp))
@@ -263,9 +263,9 @@ private fun MaitriGoogleLogin(
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Text("हिन्दी  •  English  •  Pāli", color = Color.White.copy(alpha = .92f), fontSize = 14.sp)
+            Text("हिन्दी  •  English  •  Pāli", color = Ink.copy(alpha = .86f), fontSize = 14.sp)
             Spacer(Modifier.height(36.dp))
-            Text("A community rooted in compassion", color = Color.White.copy(alpha = .72f), fontSize = 12.sp)
+            Text("A community rooted in compassion", color = Ink.copy(alpha = .68f), fontSize = 12.sp)
         }
     }
 }
