@@ -443,7 +443,7 @@ private fun HomeContent(
                 )
             }
         } else {
-            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post, session.userId, data.profile) }
+            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post, session, data.profile, repository) }
         }
         item { Text("A community rooted in compassion", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
     }
@@ -481,7 +481,20 @@ private fun SectionHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun PostCard(post: JSONObject, currentUserId: String, currentProfile: JSONObject) {
+private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSONObject, repository: DashboardRepository) {
+    val currentUserId = session.userId
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val likes = post.optJSONArray("likes")
+    val initialLiked = (0 until (likes?.length() ?: 0)).any { likes?.optJSONObject(it)?.optString("user_id") == currentUserId }
+    var liked by remember(post.optString("id")) { mutableStateOf(initialLiked) }
+    var likeCount by remember(post.optString("id")) { mutableIntStateOf(likes?.length() ?: 0) }
+    val comments = post.optJSONArray("comments")
+    var commentCount by remember(post.optString("id")) { mutableIntStateOf(comments?.length() ?: 0) }
+    var showComments by remember { mutableStateOf(false) }
+    var commentText by remember { mutableStateOf("") }
+    var commentBusy by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
     val author = post.optJSONObject("author") ?: post.optJSONObject("profiles")
     val isOwnPost = post.optString("author_id") == currentUserId
     val name = author?.optString("display_name").orEmpty().ifBlank {
@@ -540,13 +553,92 @@ private fun PostCard(post: JSONObject, currentUserId: String, currentProfile: JS
                 Spacer(Modifier.height(8.dp))
                 Text("Media attached", color = Blue, fontSize = 11.sp)
             }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.FavoriteBorder, null, tint = Muted, modifier = Modifier.size(17.dp))
-                Text("  Community post", color = Muted, fontSize = 10.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    val previous = liked
+                    liked = !previous
+                    likeCount = (likeCount + if (previous) -1 else 1).coerceAtLeast(0)
+                    scope.launch {
+                        runCatching { repository.toggleLike(session, post.optString("id"), previous) }
+                            .onFailure {
+                                liked = previous
+                                likeCount = (likeCount + if (previous) 1 else -1).coerceAtLeast(0)
+                                actionError = it.message ?: "Could not update like."
+                            }
+                    }
+                }) {
+                    Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (liked) Color(0xFFCA4B54) else Muted)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Like · $likeCount", color = if (liked) Color(0xFFCA4B54) else Muted)
+                }
+                TextButton(onClick = { showComments = true }) {
+                    Icon(Icons.Default.ModeComment, null, tint = Muted)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Comment · $commentCount", color = Muted)
+                }
+                TextButton(onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "${post.optString("body")}\n\nJoin me on Maitri: https://github.com/digitalfoxstudios001/maitri/releases/latest")
+                    }
+                    context.startActivity(Intent.createChooser(share, "Share Maitri post"))
+                }) {
+                    Icon(Icons.Default.Share, null, tint = Muted)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Share", color = Muted)
+                }
             }
+            actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp) }
         }
     }
+    if (showComments) {
+        AlertDialog(
+            onDismissRequest = { if (!commentBusy) showComments = false },
+            title = { Text("Comments", color = Navy, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (comments == null || comments.length() == 0) {
+                        Text("Be the first to comment.", color = Muted, fontSize = 12.sp)
+                    } else {
+                        Column(Modifier.heightIn(max = 220.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                            for (index in 0 until comments.length()) {
+                                val comment = comments.optJSONObject(index) ?: continue
+                                val authorName = comment.optJSONObject("author")?.optString("display_name").orEmpty()
+                                    .ifBlank { comment.optJSONObject("author")?.optString("username").orEmpty().ifBlank { "Maitri member" } }
+                                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                    Text(authorName, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                                    Text(comment.optString("body"), color = Muted, fontSize = 12.sp)
+                                }
+                                HorizontalDivider(color = Color(0xFFE9E2D4))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = commentText, onValueChange = { commentText = it },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Write a comment") },
+                        maxLines = 3
+                    )
+                    if (commentBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = commentText.isNotBlank() && !commentBusy, onClick = {
+                    commentBusy = true
+                    scope.launch {
+                        runCatching { repository.addComment(session, post.optString("id"), commentText) }
+                            .onSuccess { commentCount += 1; commentText = ""; showComments = false }
+                            .onFailure { actionError = it.message ?: "Could not add comment." }
+                        commentBusy = false
+                    }
+                }) { Text("Post comment") }
+            },
+            dismissButton = { TextButton(onClick = { showComments = false }) { Text("Close") } },
+            containerColor = Cream
+        )
+    }
+
 }
 
 @Composable
