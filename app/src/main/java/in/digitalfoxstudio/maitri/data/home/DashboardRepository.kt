@@ -86,7 +86,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
-        getArray("profiles?select=id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+        getArray("profiles?select=id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
     }
     suspend fun suggestedProfiles(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray("rpc/get_suggested_friends", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
@@ -435,7 +435,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     private fun ensureProfile(session: AuthSession): JSONObject {
         val existing = getArray(
-            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language,is_private,location,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests&id=eq.${session.userId}&limit=1",
+            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language,is_private,location,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests&id=eq.${session.userId}&limit=1",
             session.accessToken
         )
         val baseName = session.fullName.ifBlank { session.email.substringBefore("@") }
