@@ -17,6 +17,7 @@ data class DashboardSnapshot(
     val profile: JSONObject,
     val posts: List<JSONObject>,
     val friendRequests: List<JSONObject>,
+    val conversations: List<JSONObject>,
     val places: List<JSONObject>,
     val events: List<JSONObject>
 )
@@ -36,6 +37,10 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50",
             session.accessToken
         )
+        val conversations = getArray(
+            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at)&user_id=eq.${session.userId}&order=joined_at.desc&limit=30",
+            session.accessToken
+        )
         val places = getArray(
             "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls&is_published=eq.true&order=name.asc&limit=100",
             session.accessToken
@@ -44,7 +49,17 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             "calendar_events?select=id,title,title_hi,title_pali,description,event_date,event_type,tradition_note,source_name&is_published=eq.true&order=event_date.asc&limit=100",
             session.accessToken
         )
-        DashboardSnapshot(profile, posts, requests, places, events)
+        DashboardSnapshot(profile, posts, requests, conversations, places, events)
+    }
+
+    suspend fun createPost(session: AuthSession, body: String) = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        if (clean.isBlank()) throw IOException("Write something before posting.")
+        val payload = JSONObject()
+            .put("author_id", session.userId)
+            .put("body", clean)
+            .put("visibility", "public")
+        request("posts", session.accessToken, "POST", payload.toString(), "return=minimal")
     }
 
     private fun ensureProfile(session: AuthSession): JSONObject {
