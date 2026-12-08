@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -522,8 +523,13 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val avatar = author?.optString("avatar_display_url").orEmpty().ifBlank { author?.optString("avatar_url").orEmpty() }.ifBlank {
         if (isOwnPost) currentProfile.optString("avatar_display_url").ifBlank { currentProfile.optString("avatar_url") } else ""
     }
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp)) {
                     if (avatar.isNotBlank()) {
@@ -557,7 +563,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     val mime = attachment.optString("mime_type")
                     val url = attachment.optString("signed_url")
                     if (mime.startsWith("image/") && url.isNotBlank()) {
-                        AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.FillWidth)
+                        AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
                     } else if (url.isNotBlank()) {
                         val context = LocalContext.current
                         TextButton(onClick = {
@@ -748,7 +754,7 @@ private fun ChatsContent(conversations: List<JSONObject>) {
             val title = conversation?.optString("title").orEmpty().ifBlank { "Private chat" }
             val createdAt = conversation?.optString("created_at").orEmpty()
             Card(
-                modifier = Modifier.fillMaxWidth().clickable { },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -759,7 +765,7 @@ private fun ChatsContent(conversations: List<JSONObject>) {
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Brush.linearGradient(listOf(Navy, Blue)).let { Color(0xFFE8EDF5) },
+                        color = Color(0xFFE8EDF5),
                         modifier = Modifier.size(52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
