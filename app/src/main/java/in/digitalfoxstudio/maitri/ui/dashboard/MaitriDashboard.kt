@@ -390,7 +390,6 @@ private fun DashboardHeader(
         IconButton(onClick = onRefresh) {
             Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
         }
-        Icon(Icons.Default.NotificationsNone, "Notifications", tint = Gold, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
