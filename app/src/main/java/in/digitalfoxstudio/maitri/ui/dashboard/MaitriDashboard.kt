@@ -515,119 +515,92 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
         }
     }
     val likes = post.optJSONArray("likes")
-    val initialLiked = (0 until (likes?.length() ?: 0)).any { likes?.optJSONObject(it)?.optString("user_id") == currentUserId }
-    var liked by remember(post.optString("id")) { mutableStateOf(initialLiked) }
-    var likeCount by remember(post.optString("id")) { mutableIntStateOf(likes?.length() ?: 0) }
+    val mine = (0 until (likes?.length() ?: 0)).mapNotNull { likes?.optJSONObject(it) }.firstOrNull { it.optString("user_id") == currentUserId }?.optString("reaction").orEmpty().ifBlank { "" }
+    var selectedReaction by remember(post.optString("id")) { mutableStateOf(mine) }
+    var reactionCount by remember(post.optString("id")) { mutableIntStateOf(likes?.length() ?: 0) }
     val comments = post.optJSONArray("comments")
     var commentCount by remember(post.optString("id")) { mutableIntStateOf(comments?.length() ?: 0) }
     var showComments by remember { mutableStateOf(false) }
     var commentText by remember { mutableStateOf("") }
     var commentBusy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
+    var showReactionPicker by remember { mutableStateOf(false) }
     val author = post.optJSONObject("author") ?: post.optJSONObject("profiles")
     val isOwnPost = post.optString("author_id") == currentUserId
-    val name = author?.optString("display_name").orEmpty().ifBlank {
-        if (isOwnPost) currentProfile.optString("display_name") else ""
-    }.ifBlank {
-        author?.optString("username").orEmpty().ifBlank {
-            if (isOwnPost) currentProfile.optString("username").ifBlank { "Maitri member" } else "Maitri member"
-        }
-    }
-    val avatar = author?.optString("avatar_display_url").orEmpty().ifBlank { author?.optString("avatar_url").orEmpty() }.ifBlank {
-        if (isOwnPost) currentProfile.optString("avatar_display_url").ifBlank { currentProfile.optString("avatar_url") } else ""
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp).clickable { author?.let(onOpenProfile) }) {
-                    if (avatar.isNotBlank()) {
-                        AsyncImage(model = avatar, contentDescription = "Post author profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, null, tint = Navy)
-                        }
-                    }
+    val name = author?.optString("display_name").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("display_name") else "" }.ifBlank { author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username").ifBlank { "Maitri member" } else "Maitri member" } }
+    val avatar = author?.optString("avatar_display_url").orEmpty().ifBlank { author?.optString("avatar_url").orEmpty() }.ifBlank { if (isOwnPost) currentProfile.optString("avatar_display_url").ifBlank { currentProfile.optString("avatar_url") } else "" }
+    val body = post.optString("body")
+    val attachments = post.optJSONArray("attachments")
+    val textOnly = (attachments == null || attachments.length() == 0) && body.isNotBlank()
+    val variant = post.optString("id").hashCode().ushr(1) % 3
+    val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF5F4FF); else -> Color(0xFFFFF7EF) }
+    val reactionOptions = listOf("👍" to "thumbs_up", "❤️" to "love", "😂" to "laugh", "😭" to "sad", "😘" to "kiss", "🔥" to "fire")
+    val reactionEmoji = reactionOptions.firstOrNull { it.second == selectedReaction }?.first ?: "☺"
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (textOnly) 25.dp else 20.dp), colors = CardDefaults.cardColors(containerColor = paper), elevation = CardDefaults.cardElevation(1.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 13.dp, top = 15.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(42.dp).clickable { author?.let(onOpenProfile) }) {
+                    if (avatar.isNotBlank()) AsyncImage(model = avatar, contentDescription = "Post author profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy) }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.clickable { author?.let(onOpenProfile) }) {
-                    Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(
-                        formatSocialTimestamp(post.optString("created_at"), clockNow),
-                        color = Muted,
-                        fontSize = 10.sp
-                    )
+                Column(Modifier.weight(1f).clickable { author?.let(onOpenProfile) }) {
+                    Text(name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("@\${author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username") else "maitri_member" }}  ·  \${formatSocialTimestamp(post.optString("created_at"), clockNow)}", color = Muted, fontSize = 10.sp)
+                }
+                Icon(Icons.Default.MoreHoriz, "Post options", tint = Muted)
+            }
+            if (body.isNotBlank()) {
+                if (textOnly) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp)) {
+                        if (variant == 1) Text("✦  A THOUGHT TO SHARE", color = Color(0xFF7569A8), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        if (variant == 2) Text("A LITTLE MOMENT", color = Color(0xFFB0784F), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(body, color = Color(0xFF26364A), fontSize = if (body.length < 100) 21.sp else 16.sp, lineHeight = if (body.length < 100) 29.sp else 24.sp, fontWeight = if (body.length < 100) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(top = 5.dp, bottom = 17.dp))
+                    }
+                } else Text(body, color = Color(0xFF26364A), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 17.dp, vertical = 7.dp))
+            }
+            if (attachments != null && attachments.length() > 0) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    for (index in 0 until attachments.length()) {
+                        val attachment = attachments.optJSONObject(index) ?: continue
+                        val mime = attachment.optString("mime_type")
+                        val url = attachment.optString("signed_url")
+                        if (mime.startsWith("image/") && url.isNotBlank()) AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                        else if (url.isNotBlank()) TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime)) }) { Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null); Text(attachment.optString("file_name").ifBlank { "Open attachment" }) }
+                    }
                 }
             }
-            val body = post.optString("body")
-            if (body.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Text(body, color = Color(0xFF26364A), fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (reactionCount > 0) { Text("❤️", fontSize = 12.sp); Text("  $reactionCount reactions", color = Muted, fontSize = 10.sp) }
+                Spacer(Modifier.weight(1f))
+                Text("$commentCount comments", color = Muted, fontSize = 10.sp, modifier = Modifier.clickable { showComments = true })
             }
-            val attachments = post.optJSONArray("attachments")
-            if (attachments != null && attachments.length() > 0) {
-                Spacer(Modifier.height(10.dp))
-                for (index in 0 until attachments.length()) {
-                    val attachment = attachments.optJSONObject(index) ?: continue
-                    val mime = attachment.optString("mime_type")
-                    val url = attachment.optString("signed_url")
-                    if (mime.startsWith("image/") && url.isNotBlank()) {
-                        AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-                    } else if (url.isNotBlank()) {
-                        val context = LocalContext.current
-                        TextButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime))
-                        }) {
-                            Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null)
-                            Text(attachment.optString("file_name").ifBlank { "Open attachment" })
+            HorizontalDivider(color = Color(0xFFECECF0))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                Box {
+                    TextButton(onClick = { showReactionPicker = true }) {
+                        Text(reactionEmoji, fontSize = 19.sp); Spacer(Modifier.width(4.dp)); Text(if (selectedReaction.isBlank()) "React" else "Reacted", color = if (selectedReaction.isBlank()) Muted else Color(0xFFCA4B54), fontSize = 11.sp)
+                    }
+                    DropdownMenu(expanded = showReactionPicker, onDismissRequest = { showReactionPicker = false }) {
+                        reactionOptions.forEach { option ->
+                            DropdownMenuItem(text = { Text(option.first, fontSize = 22.sp) }, onClick = {
+                                showReactionPicker = false
+                                val old = selectedReaction
+                                val next = if (old == option.second) "" else option.second
+                                selectedReaction = next
+                                reactionCount = (reactionCount + if (old.isBlank() && next.isNotBlank()) 1 else if (old.isNotBlank() && next.isBlank()) -1 else 0).coerceAtLeast(0)
+                                scope.launch { runCatching { repository.setReaction(session, post.optString("id"), next.ifBlank { null }) }.onFailure { selectedReaction = old; actionError = it.message ?: "Could not save reaction." } }
+                            })
                         }
                     }
                 }
-            } else if (!post.isNull("media_path") && post.optString("media_path").isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text("Media attached", color = Blue, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showComments = true }) { Icon(Icons.Default.ModeComment, null, tint = Muted, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Comment", color = Muted, fontSize = 11.sp) }
                 TextButton(onClick = {
-                    val previous = liked
-                    liked = !previous
-                    likeCount = (likeCount + if (previous) -1 else 1).coerceAtLeast(0)
-                    scope.launch {
-                        runCatching { repository.toggleLike(session, post.optString("id"), previous) }
-                            .onFailure {
-                                liked = previous
-                                likeCount = (likeCount + if (previous) 1 else -1).coerceAtLeast(0)
-                                actionError = it.message ?: "Could not update like."
-                            }
-                    }
-                }) {
-                    Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (liked) Color(0xFFCA4B54) else Muted)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Like · $likeCount", color = if (liked) Color(0xFFCA4B54) else Muted)
-                }
-                TextButton(onClick = { showComments = true }) {
-                    Icon(Icons.Default.ModeComment, null, tint = Muted)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Comment · $commentCount", color = Muted)
-                }
-                TextButton(onClick = {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "${post.optString("body")}\n\nJoin me on Maitri: https://github.com/digitalfoxstudios001/maitri/releases/latest")
-                    }
+                    val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "\${post.optString("body")}\n\nJoin me on Maitri: https://github.com/digitalfoxstudios001/maitri/releases/latest") }
                     context.startActivity(Intent.createChooser(share, "Share Maitri post"))
-                }) {
-                    Icon(Icons.Default.Share, null, tint = Muted)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Share", color = Muted)
-                }
+                }) { Icon(Icons.Default.Share, null, tint = Muted, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Share", color = Muted, fontSize = 11.sp) }
             }
-            actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp) }
+            actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) }
         }
     }
     if (showComments) {
