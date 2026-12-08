@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import `in`.digitalfoxstudio.maitri.BuildConfig
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
+import `in`.digitalfoxstudio.maitri.data.calls.CallSignalingRepository
+import `in`.digitalfoxstudio.maitri.ui.calls.PeerCallScreen
 import `in`.digitalfoxstudio.maitri.data.home.DashboardSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,7 +84,20 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var updateChecking by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var activeCall by remember { mutableStateOf<JSONObject?>(null) }
+    var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    val callSignaling = remember { CallSignalingRepository() }
     val context = LocalContext.current
+
+    LaunchedEffect(session.userId) {
+        while (true) {
+            if (activeCall == null && incomingCall == null) {
+                runCatching { callSignaling.incomingCalls(session).firstOrNull() }
+                    .onSuccess { if (it != null) incomingCall = it }
+            }
+            delay(4500)
+        }
+    }
 
 
     val galleryPostPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -311,7 +326,17 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                 onCheckUpdates = { checkForUpdates() },
                 updateChecking = updateChecking
             )
-            if (loading && snapshot == null) {
+            if (activeCall != null) {
+                val call = activeCall!!
+                PeerCallScreen(
+                    session = session,
+                    peerId = call.optString("peer_id"),
+                    peerName = call.optString("peer_name").ifBlank { "Maitri member" },
+                    callType = call.optString("call_type", "voice"),
+                    incomingCallId = call.optString("incoming_call_id").takeIf { it.isNotBlank() },
+                    onClose = { activeCall = null }
+                )
+            } else if (loading && snapshot == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Navy)
                 }
@@ -339,7 +364,9 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             onOpenCalendar = { selected = 4 },
                             onOpenProfile = { selectedProfile = it }
                         )
-                        1 -> FriendsContent(data.friendRequests, session, repository) { selectedProfile = it }
+                        1 -> FriendsContent(data.friendRequests, session, repository, onOpenProfile = { selectedProfile = it }, onStartCall = { person, type ->
+                            activeCall = JSONObject().put("peer_id", person.optString("id")).put("peer_name", person.optString("display_name")).put("call_type", type)
+                        })
                         2 -> {
                             val active = openConversation
                             if (active == null) ChatsContent(data.conversations) { openConversation = it }
@@ -352,6 +379,26 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                 }
             }
         }
+    }
+    incomingCall?.let { call ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(if (call.optString("call_type") == "video") "Incoming video call" else "Incoming voice call", color = Navy) },
+            text = { Text("A Maitri member is calling you.", color = Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    activeCall = JSONObject().put("peer_id", call.optString("caller_id")).put("peer_name", "Maitri member")
+                        .put("call_type", call.optString("call_type", "voice")).put("incoming_call_id", call.optString("id"))
+                    incomingCall = null
+                }) { Text("Accept") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch { runCatching { callSignaling.setStatus(session, call.optString("id"), "rejected") }; incomingCall = null }
+                }) { Text("Decline") }
+            },
+            containerColor = Cream
+        )
     }
     selectedProfile?.let { PublicProfileDialog(it, session, repository) { selectedProfile = null } }
 
@@ -658,7 +705,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
 }
 
 @Composable
-private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit) {
+private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit, onStartCall: (JSONObject, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -668,6 +715,7 @@ private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, rep
     var searching by remember { mutableStateOf(false) }
     val incoming = requests.filter { it.optString("receiver_id") == session.userId && it.optString("status") == "pending" }
     val outgoing = requests.filter { it.optString("sender_id") == session.userId && it.optString("status") == "pending" }
+    val friends = requests.filter { it.optString("status") == "accepted" }
     val relations = requests.associateBy { if (it.optString("sender_id") == session.userId) it.optString("receiver_id") else it.optString("sender_id") }
     fun search() { if (query.trim().removePrefix("@").length < 2) { results = emptyList(); return }; scope.launch { searching = true; error = null; runCatching { repository.searchProfiles(session, query) }.onSuccess { results = it }.onFailure { error = it.message }; searching = false } }
     LaunchedEffect(query) { delay(350); search() }
@@ -689,6 +737,21 @@ private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, rep
             }
         }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StatCard("Incoming", incoming.size.toString(), Icons.Default.PersonAdd, Modifier.weight(1f)); StatCard("Sent", outgoing.size.toString(), Icons.Default.Send, Modifier.weight(1f)) } }
+        item { Text("Your friends", color = Navy, fontWeight = FontWeight.Bold) }
+        if (friends.isEmpty()) item { EmptyCard(Icons.Default.Groups, "No friends yet", "Accept requests or find members to connect.") }
+        items(friends, key = { "friend-" + it.optString("id") }) { relation ->
+            val person = if (relation.optString("sender_id") == session.userId) relation.optJSONObject("receiver") ?: JSONObject() else relation.optJSONObject("sender") ?: JSONObject()
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { onOpenProfile(person) }) {
+                        Text(person.optString("display_name", "Maitri member"), color = Navy, fontWeight = FontWeight.Bold)
+                        Text("@" + person.optString("username"), color = Muted, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = { onStartCall(person, "voice") }) { Icon(Icons.Default.Call, "Voice call", tint = Green) }
+                    IconButton(onClick = { onStartCall(person, "video") }) { Icon(Icons.Default.Videocam, "Video call", tint = Navy) }
+                }
+            }
+        }
         item { Text("Incoming requests", color = Navy, fontWeight = FontWeight.Bold) }
         if (incoming.isEmpty()) item { EmptyCard(Icons.Default.PersonSearch, "No new requests", "New friend requests appear here.") }
         items(incoming, key = { it.optString("id") }) { req ->
