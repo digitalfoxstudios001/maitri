@@ -270,13 +270,13 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
 
     suspend fun setReaction(session: AuthSession, postId: String, reaction: String?) = withContext(Dispatchers.IO) {
-        val existing = getArray("post_likes?select=post_id&post_id=eq.$postId&user_id=eq.\${session.userId}&limit=1", session.accessToken)
+        val existing = getArray("post_likes?select=post_id&post_id=eq.$postId&user_id=eq.${session.userId}&limit=1", session.accessToken)
         if (reaction == null) {
-            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.\${session.userId}", session.accessToken, "DELETE")
+            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.${session.userId}", session.accessToken, "DELETE")
         } else {
             if (reaction !in setOf("like", "love", "laugh", "sad", "kiss", "fire", "thumbs_up")) throw IOException("Unsupported reaction.")
             val row = JSONObject().put("post_id", postId).put("user_id", session.userId).put("reaction", reaction)
-            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.\${session.userId}", session.accessToken, "PATCH", JSONObject().put("reaction", reaction).toString(), "return=minimal")
+            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.${session.userId}", session.accessToken, "PATCH", JSONObject().put("reaction", reaction).toString(), "return=minimal")
             else request("post_likes", session.accessToken, "POST", row.toString(), "return=minimal")
         }
     }
