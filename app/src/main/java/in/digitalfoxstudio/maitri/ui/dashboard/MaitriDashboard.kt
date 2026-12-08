@@ -843,6 +843,7 @@ private fun PlacesContent(places: List<JSONObject>) {
 
 @Composable
 private fun CalendarContent(events: List<JSONObject>) {
+    val context = LocalContext.current
     val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.ENGLISH) }
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
     val grouped = remember(events) { events.groupBy { it.optString("event_date").take(7) }.toSortedMap() }
