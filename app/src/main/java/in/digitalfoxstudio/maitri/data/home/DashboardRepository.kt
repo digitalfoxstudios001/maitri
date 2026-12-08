@@ -69,6 +69,24 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
 
+    suspend fun loadMessages(session: AuthSession, conversationId: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        getArray(
+            "messages?select=id,conversation_id,sender_id,body,created_at,edited_at,sender:profiles!messages_sender_id_fkey(display_name,username,avatar_url)&conversation_id=eq.$conversationId&order=created_at.asc&limit=300",
+            session.accessToken
+        ).toObjectList()
+    }
+
+    suspend fun sendMessage(session: AuthSession, conversationId: String, body: String) = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        if (clean.isBlank()) throw IOException("Write a message first.")
+        if (clean.length > 5000) throw IOException("Messages can be up to 5,000 characters.")
+        val payload = JSONObject()
+            .put("conversation_id", conversationId)
+            .put("sender_id", session.userId)
+            .put("body", clean)
+        request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
+    }
+
     suspend fun updateProfile(
         session: AuthSession,
         bio: String,
