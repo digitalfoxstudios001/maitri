@@ -32,27 +32,34 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     private val jsonType = "application/json".toMediaType()
 
     suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
-        val profile = ensureProfile(session)
-        val posts = getArray(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30",
-            session.accessToken
-        ).toObjectList()
-        val requests = getArray(
-            "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50",
-            session.accessToken
-        ).toObjectList()
-        val conversations = getArray(
-            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at,messages(body,created_at))&messages.order=created_at.desc&messages.limit=1&user_id=eq.${session.userId}&order=joined_at.desc&limit=30",
-            session.accessToken
-        ).toObjectList()
-        val places = getArray(
-            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls,website_url&is_published=eq.true&order=name.asc&limit=100",
-            session.accessToken
-        ).toObjectList()
-        val events = getArray(
-            "calendar_events?select=id,title,title_hi,title_pali,description,description_hi,event_date,event_type,tradition_note,source_name,source_url&is_published=eq.true&order=event_date.asc&limit=100",
-            session.accessToken
-        ).toObjectList()
+        // Keep the signed-in experience available even if one optional Supabase section
+        // has a schema, RLS, or network issue. Each section is loaded independently.
+        val profile = runCatching { ensureProfile(session) }.getOrElse {
+            JSONObject()
+                .put("id", session.userId)
+                .put("display_name", session.fullName.ifBlank { session.email.substringBefore("@") })
+                .put("username", session.email.substringBefore("@").lowercase().replace(Regex("[^a-z0-9]+"), "_"))
+                .put("avatar_url", session.googlePhotoUrl)
+                .put("preferred_language", "hi")
+        }
+        suspend fun safeRows(path: String): List<JSONObject> =
+            runCatching { getArray(path, session.accessToken).toObjectList() }.getOrDefault(emptyList())
+
+        val posts = safeRows(
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30"
+        )
+        val requests = safeRows(
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
+        )
+        val conversations = safeRows(
+            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at,messages(body,created_at))&messages.order=created_at.desc&messages.limit=1&user_id=eq.${session.userId}&order=joined_at.desc&limit=30"
+        )
+        val places = safeRows(
+            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls,website_url&is_published=eq.true&order=name.asc&limit=100"
+        )
+        val events = safeRows(
+            "calendar_events?select=id,title,title_hi,title_pali,description,description_hi,event_date,event_type,tradition_note,source_name,source_url&is_published=eq.true&order=event_date.asc&limit=100"
+        )
         hydrateAvatar(profile, session.accessToken)
         posts.forEach { post ->
             post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) }
