@@ -296,13 +296,24 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
     suspend fun loadMyGallery(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
-        getArray(
+        val postImages = getArray(
             "post_attachments?select=id,post_id,storage_path,file_name,mime_type,created_at,post:posts!inner(author_id)&owner_id=eq.${session.userId}&post.author_id=eq.${session.userId}&order=created_at.desc&limit=500",
             session.accessToken
         ).toObjectList().filter { it.optString("mime_type").startsWith("image/") }.onEach { item ->
             val path = item.optString("storage_path")
+            item.put("source", "post")
             if (path.isNotBlank()) item.put("signed_url", signStorageObject(path, session.accessToken))
         }
+        val chatImages = getArray(
+            "messages?select=id,media_path,file_name,media_type,created_at&sender_id=eq.${session.userId}&media_type=like.image/*&order=created_at.desc&limit=500",
+            session.accessToken
+        ).toObjectList().onEach { item ->
+            val path = item.optString("media_path")
+            item.put("source", "chat")
+            item.put("mime_type", item.optString("media_type"))
+            if (path.isNotBlank()) item.put("signed_url", signStorageObject(path, session.accessToken))
+        }
+        (postImages + chatImages).sortedByDescending { it.optString("created_at") }
     }
 
     suspend fun setReaction(session: AuthSession, postId: String, reaction: String?) = withContext(Dispatchers.IO) {
