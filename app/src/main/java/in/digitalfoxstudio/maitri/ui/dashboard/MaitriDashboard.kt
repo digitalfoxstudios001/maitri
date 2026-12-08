@@ -506,8 +506,8 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
             if (isOwnPost) currentProfile.optString("username").ifBlank { "Maitri member" } else "Maitri member"
         }
     }
-    val avatar = author?.optString("avatar_url").orEmpty().ifBlank {
-        if (isOwnPost) currentProfile.optString("avatar_url") else ""
+    val avatar = author?.optString("avatar_display_url").orEmpty().ifBlank { author?.optString("avatar_url").orEmpty() }.ifBlank {
+        if (isOwnPost) currentProfile.optString("avatar_display_url").ifBlank { currentProfile.optString("avatar_url") } else ""
     }
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
