@@ -1313,6 +1313,10 @@ private fun ProfileContent(
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                 }
                 HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileAction("Date & time / automatic time zone", Icons.Default.Public) {
+                    context.startActivity(Intent(Settings.ACTION_DATE_SETTINGS))
+                }
+                HorizontalDivider(color = Color(0xFFE9E2D4))
                 ProfileAction("App notifications", Icons.Default.Notifications) {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }
