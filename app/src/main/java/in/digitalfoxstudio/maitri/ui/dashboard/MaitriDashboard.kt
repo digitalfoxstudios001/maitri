@@ -322,6 +322,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                         0 -> HomeContent(
                             data = data,
                             session = session,
+                            repository = repository,
                             onCompose = { showComposer = true },
                             onOpenFriends = { selected = 1 },
                             onOpenPlaces = { selected = 3 },
@@ -380,6 +381,7 @@ private fun DashboardHeader(
 private fun HomeContent(
     data: DashboardSnapshot,
     session: AuthSession,
+    repository: DashboardRepository,
     onCompose: () -> Unit,
     onOpenFriends: () -> Unit,
     onOpenPlaces: () -> Unit,
