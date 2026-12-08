@@ -545,7 +545,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).clickable { author?.let(onOpenProfile) }) {
                     Text(name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("@\${author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username") else "maitri_member" }}  ·  \${formatSocialTimestamp(post.optString("created_at"), clockNow)}", color = Muted, fontSize = 10.sp)
+                    Text("@${author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username") else "maitri_member" }}  ·  ${formatSocialTimestamp(post.optString("created_at"), clockNow)}", color = Muted, fontSize = 10.sp)
                 }
                 Icon(Icons.Default.MoreHoriz, "Post options", tint = Muted)
             }
@@ -595,7 +595,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                 }
                 TextButton(onClick = { showComments = true }) { Icon(Icons.Default.ModeComment, null, tint = Muted, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Comment", color = Muted, fontSize = 11.sp) }
                 TextButton(onClick = {
-                    val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "\${post.optString("body")}\n\nJoin me on Maitri: https://github.com/digitalfoxstudios001/maitri/releases/latest") }
+                    val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "${post.optString("body")}\n\nJoin me on Maitri: https://github.com/digitalfoxstudios001/maitri/releases/latest") }
                     context.startActivity(Intent.createChooser(share, "Share Maitri post"))
                 }) { Icon(Icons.Default.Share, null, tint = Muted, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Share", color = Muted, fontSize = 11.sp) }
             }
