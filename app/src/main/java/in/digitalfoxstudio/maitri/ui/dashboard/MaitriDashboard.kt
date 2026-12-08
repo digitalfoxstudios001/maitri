@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
+import java.io.File
 import android.provider.Settings
 import android.content.Context
 import android.Manifest
@@ -64,12 +65,32 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var selected by remember { mutableIntStateOf(0) }
     var showComposer by remember { mutableStateOf(false) }
     var postText by remember { mutableStateOf("") }
+    var postAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var posting by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf(false) }
     var updateChecking by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+
+
+    val galleryPostPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        postAttachments = (postAttachments + uris).distinct().take(10)
+    }
+    val filePostPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        postAttachments = (postAttachments + uris).distinct().take(10)
+    }
+    val cameraPostPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val bytes = ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                out.toByteArray()
+            }
+            val file = File(context.cacheDir, "maitri-post-${System.currentTimeMillis()}.jpg")
+            file.writeBytes(bytes)
+            postAttachments = (postAttachments + Uri.fromFile(file)).take(10)
+        }
+    }
 
     fun checkForUpdates() {
         scope.launch {
@@ -172,21 +193,53 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
             onDismissRequest = { if (!posting) showComposer = false },
             title = { Text("Share with the community", color = Navy, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
-                    value = postText, onValueChange = { postText = it },
-                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
-                    placeholder = { Text("Share a thought, learning or moment…") }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = postText, onValueChange = { postText = it },
+                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
+                        placeholder = { Text("Share a thought, learning or moment…") }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        TextButton(onClick = { galleryPostPicker.launch("image/*") }) {
+                            Icon(Icons.Default.PhotoLibrary, null); Text("Photos")
+                        }
+                        TextButton(onClick = { cameraPostPicker.launch(null) }) {
+                            Icon(Icons.Default.CameraAlt, null); Text("Camera")
+                        }
+                        TextButton(onClick = { filePostPicker.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Default.AttachFile, null); Text("Files")
+                        }
+                    }
+                    if (postAttachments.isNotEmpty()) {
+                        Text("${postAttachments.size} attachment(s) selected", color = Navy, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            postAttachments.take(4).forEach { uri ->
+                                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFF1EBDD)) {
+                                    if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
+                                        AsyncImage(model = uri, contentDescription = "Selected post image", modifier = Modifier.size(64.dp), contentScale = ContentScale.Crop)
+                                    } else {
+                                        Column(Modifier.width(76.dp).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(Icons.Default.InsertDriveFile, null, tint = Navy)
+                                            Text(context.contentResolver.getType(uri)?.substringAfter("/") ?: "File", fontSize = 9.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(onClick = { postAttachments = emptyList() }) { Text("Remove all attachments") }
+                    }
+                }
             },
             confirmButton = {
                 Button(
-                    enabled = postText.isNotBlank() && !posting,
+                    enabled = (postText.isNotBlank() || postAttachments.isNotEmpty()) && !posting,
                     onClick = {
                         posting = true
                         scope.launch {
-                            runCatching { repository.createPost(session, postText) }
+                            runCatching { repository.createPostWithAttachments(session, postText, context, postAttachments) }
                                 .onSuccess {
                                     postText = ""
+                                    postAttachments = emptyList()
                                     showComposer = false
                                     reload()
                                 }
@@ -464,9 +517,28 @@ private fun PostCard(post: JSONObject, currentUserId: String, currentProfile: JS
                 Spacer(Modifier.height(12.dp))
                 Text(body, color = Color(0xFF26364A), fontSize = 14.sp)
             }
-            if (!post.isNull("media_path") && post.optString("media_path").isNotBlank()) {
+            val attachments = post.optJSONArray("attachments")
+            if (attachments != null && attachments.length() > 0) {
+                Spacer(Modifier.height(10.dp))
+                for (index in 0 until attachments.length()) {
+                    val attachment = attachments.optJSONObject(index) ?: continue
+                    val mime = attachment.optString("mime_type")
+                    val url = attachment.optString("signed_url")
+                    if (mime.startsWith("image/") && url.isNotBlank()) {
+                        AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.FillWidth)
+                    } else if (url.isNotBlank()) {
+                        val context = LocalContext.current
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setType(mime))
+                        }) {
+                            Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null)
+                            Text(attachment.optString("file_name").ifBlank { "Open attachment" })
+                        }
+                    }
+                }
+            } else if (!post.isNull("media_path") && post.optString("media_path").isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text("Photo attached", color = Blue, fontSize = 11.sp)
+                Text("Media attached", color = Blue, fontSize = 11.sp)
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
