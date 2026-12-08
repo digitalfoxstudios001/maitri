@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.calls.CallSignalingRepository
 import `in`.digitalfoxstudio.maitri.data.calls.PeerCallEngine
+import `in`.digitalfoxstudio.maitri.notifications.PushDispatchRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -112,6 +113,7 @@ fun PeerCallScreen(
                 status = "Calling…"
                 val offer = media.createOffer()
                 callId = signaling.startCall(session, peerId, callType, offer)
+                runCatching { PushDispatchRepository.notify(session, "incoming_call", callId) }
                 pendingIce.toList().forEach { candidate ->
                     signaling.addIceCandidate(session, callId, JSONObject()
                         .put("candidate", candidate.sdp)
