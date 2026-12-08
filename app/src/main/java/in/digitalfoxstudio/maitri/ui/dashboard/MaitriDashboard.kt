@@ -1,6 +1,6 @@
 package `in`.digitalfoxstudio.maitri.ui.dashboard
 
-import in.digitalfoxstudio.maitri.R
+import `in`.digitalfoxstudio.maitri.R
 
 import android.content.Intent
 import android.net.Uri
