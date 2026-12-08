@@ -66,12 +66,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
-private val Navy = Color(0xFF102B52)
-private val Blue = Color(0xFF214B78)
-private val Gold = Color(0xFFD6AD55)
-private val Cream = Color(0xFFFFF9ED)
-private val Muted = Color(0xFF697789)
-private val Green = Color(0xFF2C7655)
+private val Navy = Color(0xFF4923B8)
+private val Blue = Color(0xFF7929D2)
+private val Gold = Color(0xFFF06AAE)
+private val Cream = Color(0xFFF8F5FF)
+private val Muted = Color(0xFF77718C)
+private val Green = Color(0xFF299B70)
 
 @Composable
 fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLogout: () -> Unit) {
@@ -281,14 +281,14 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             Icon(Icons.Default.Close, "Close", tint = Muted)
                         }
                     }
-                    HorizontalDivider(color = Color(0xFFE9E2D4))
+                    HorizontalDivider(color = Color(0xFFE8DDF8))
                     OutlinedTextField(
                         value = postText, onValueChange = { postText = it.take(5000) },
                         modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 7,
                         placeholder = { Text("What's on your mind? Share something positive…") },
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE3DCCF),
+                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE2D7F5),
                             focusedContainerColor = Color.White, unfocusedContainerColor = Color.White
                         )
                     )
@@ -392,26 +392,48 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     Scaffold(
         containerColor = Cream,
         bottomBar = {
-            NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
+            NavigationBar(containerColor = Color.White, tonalElevation = 10.dp) {
                 val destinations = listOf(
                     Triple("Home", Icons.Default.Home, 0),
                     Triple("Friends", Icons.Default.Groups, 1),
+                    Triple("Create", Icons.Default.Add, -1),
                     Triple("Chats", Icons.Default.Forum, 2),
                     Triple("Profile", Icons.Default.Person, 3)
                 )
                 destinations.forEach { (label, icon, index) ->
-                    NavigationBarItem(
-                        selected = selected == index,
-                        onClick = { selected = index },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Navy,
-                            selectedTextColor = Navy,
-                            indicatorColor = Gold.copy(alpha = .22f),
-                            unselectedIconColor = Muted
+                    if (index == -1) {
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = { showComposer = true },
+                            icon = {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFF6B2BCB),
+                                    shadowElevation = 5.dp,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Add, contentDescription = "Create a post", tint = Color.White, modifier = Modifier.size(27.dp))
+                                    }
+                                }
+                            },
+                            label = { Text(label, fontSize = 10.sp, maxLines = 1, color = Navy) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent)
                         )
-                    )
+                    } else {
+                        NavigationBarItem(
+                            selected = selected == index,
+                            onClick = { selected = index },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Navy,
+                                selectedTextColor = Navy,
+                                indicatorColor = Color(0xFFEDE4FF),
+                                unselectedIconColor = Muted
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -637,7 +659,7 @@ private fun StatCard(label: String, value: String, icon: androidx.compose.ui.gra
 
 @Composable
 private fun Shortcut(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Card(modifier.clickable(onClick = onClick), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4EAD1))) {
+    Card(modifier.clickable(onClick = onClick), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0E8FF))) {
         Column(Modifier.padding(vertical = 13.dp, horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = Navy, modifier = Modifier.size(22.dp))
             Spacer(Modifier.height(6.dp))
@@ -697,7 +719,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val imagePagerState = rememberPagerState(pageCount = { imageAttachments.size })
     val textOnly = (attachments == null || attachments.length() == 0) && body.isNotBlank()
     val variant = post.optString("id").hashCode().ushr(1) % 3
-    val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF5F4FF); else -> Color(0xFFFFF7EF) }
+    val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF1EAFE); else -> Color(0xFFFFF0F7) }
     val reactionOptions = listOf("👍" to "thumbs_up", "❤️" to "love", "😂" to "laugh", "😭" to "sad", "😘" to "kiss", "🔥" to "fire")
     val reactionEmoji = reactionOptions.firstOrNull { it.second == selectedReaction }?.first ?: "☺"
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (textOnly) 25.dp else 20.dp), colors = CardDefaults.cardColors(containerColor = paper), elevation = CardDefaults.cardElevation(1.dp)) {
@@ -717,8 +739,8 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
             if (body.isNotBlank()) {
                 if (textOnly) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp)) {
-                        if (variant == 1) Text("✦  A THOUGHT TO SHARE", color = Color(0xFF7569A8), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        if (variant == 2) Text("A LITTLE MOMENT", color = Color(0xFFB0784F), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        if (variant == 1) Text("✦  A THOUGHT TO SHARE", color = Color(0xFF8152C9), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        if (variant == 2) Text("A LITTLE MOMENT", color = Color(0xFFC35A91), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text(body, color = Color(0xFF26364A), fontSize = if (body.length < 100) 21.sp else 16.sp, lineHeight = if (body.length < 100) 29.sp else 24.sp, fontWeight = if (body.length < 100) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(top = 5.dp, bottom = 17.dp))
                     }
                 } else Text(body, color = Color(0xFF26364A), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 17.dp, vertical = 7.dp))
