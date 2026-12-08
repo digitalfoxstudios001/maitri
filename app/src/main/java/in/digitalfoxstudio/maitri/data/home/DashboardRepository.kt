@@ -51,15 +51,14 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         val requests = safeRows(
             "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
         )
-        val conversations = safeRows(
-            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at,messages(body,created_at))&messages.order=created_at.desc&messages.limit=1&user_id=eq.${session.userId}&order=joined_at.desc&limit=30"
-        )
-        val places = safeRows(
-            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls,website_url&is_published=eq.true&order=name.asc&limit=100"
-        )
-        val events = safeRows(
-            "calendar_events?select=id,title,title_hi,title_pali,description,description_hi,event_date,event_type,tradition_note,source_name,source_url&is_published=eq.true&order=event_date.asc&limit=100"
-        )
+        val conversations = safeRows("rpc/get_my_direct_chats")
+        conversations.forEach { row ->
+            val avatar = row.optString("peer_avatar_url")
+            if (avatar.startsWith("maitri-media:")) row.put("peer_avatar_display_url", signStorageObject(avatar.removePrefix("maitri-media:"), session.accessToken))
+            else row.put("peer_avatar_display_url", avatar)
+        }
+        val places = emptyList<JSONObject>()
+        val events = emptyList<JSONObject>()
         hydrateAvatar(profile, session.accessToken)
         posts.forEach { post ->
             post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) }
@@ -81,6 +80,19 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
         getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
     }
+    suspend fun suggestedProfiles(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
+        getArray("rpc/get_suggested_friends", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+    }
+
+    suspend fun getOrCreateDirectConversation(session: AuthSession, peerId: String): String = withContext(Dispatchers.IO) {
+        if (peerId.isBlank() || peerId == session.userId) throw IOException("Choose a valid friend to chat with.")
+        val response = request("rpc/get_or_create_direct_conversation", session.accessToken, "POST",
+            JSONObject().put("p_peer_id", peerId).toString(), "return=representation")
+        val value = runCatching { JSONArray(response).optString(0) }.getOrDefault(response.trim().removeSurrounding("\""))
+        if (value.isBlank() || value == "null") throw IOException("Could not open this conversation.")
+        value
+    }
+
     suspend fun sendFriendRequest(session: AuthSession, receiverId: String) = withContext(Dispatchers.IO) {
         if (receiverId == session.userId) throw IOException("You cannot send a request to yourself.")
         val existing = getArray("friend_requests?select=id,status&sender_id=eq.${session.userId}&receiver_id=eq.$receiverId&limit=1", session.accessToken)
@@ -101,7 +113,10 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         getArray(
             "messages?select=id,conversation_id,sender_id,body,created_at,edited_at,sender:profiles!messages_sender_id_fkey(display_name,username,avatar_url)&conversation_id=eq.$conversationId&order=created_at.asc&limit=300",
             session.accessToken
-        ).toObjectList()
+        ).toObjectList().onEach { message ->
+            val mediaPath = message.optString("media_path")
+            if (mediaPath.isNotBlank() && mediaPath != "null") message.put("media_url", signStorageObject(mediaPath, session.accessToken))
+        }
     }
 
     suspend fun sendMessage(session: AuthSession, conversationId: String, body: String) = withContext(Dispatchers.IO) {
@@ -112,6 +127,32 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             .put("conversation_id", conversationId)
             .put("sender_id", session.userId)
             .put("body", clean)
+        request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
+    }
+
+    suspend fun sendMessageAttachment(
+        session: AuthSession,
+        conversationId: String,
+        body: String,
+        context: Context,
+        uri: Uri
+    ) = withContext(Dispatchers.IO) {
+        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val allowed = setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","application/pdf","text/plain","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        if (mime !in allowed) throw IOException("This attachment type is not supported.")
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Could not read this attachment.")
+        if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) throw IOException("Attachments must be smaller than 25 MB.")
+        val path = "${session.userId}/messages/$conversationId/${UUID.randomUUID()}.${mime.substringAfter('/').substringBefore(';')}"
+        val upload = Request.Builder().url("$base/storage/v1/object/maitri-media/$path")
+            .addHeader("apikey", apiKey).addHeader("Authorization", "Bearer ${session.accessToken}")
+            .addHeader("Content-Type", mime).addHeader("x-upsert", "false")
+            .post(bytes.toRequestBody(mime.toMediaType())).build()
+        client.newCall(upload).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Attachment upload failed (${response.code}).")
+        }
+        val payload = JSONObject().put("conversation_id", conversationId)
+            .put("sender_id", session.userId).put("body", body.trim())
+            .put("media_path", path)
         request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
     }
 
