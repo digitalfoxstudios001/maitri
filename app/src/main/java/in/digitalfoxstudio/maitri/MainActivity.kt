@@ -9,9 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,23 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.Dispatchers
+import in.digitalfoxstudio.maitri.data.auth.AuthRepository
+import in.digitalfoxstudio.maitri.data.auth.AuthSession
+import in.digitalfoxstudio.maitri.data.auth.SecureSessionStore
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
-import java.io.IOException
 
 private val Midnight = Color(0xFF102B52)
 private val DeepBlue = Color(0xFF173D6B)
@@ -45,56 +38,34 @@ private val Cream = Color(0xFFFFF9EC)
 private val Ink = Color(0xFF172B45)
 
 class MainActivity : ComponentActivity() {
+    private val auth by lazy { AuthRepository() }
+    private val sessionStore by lazy { SecureSessionStore(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaitriTheme { MaitriLogin { callback -> signInWithGoogle(callback) } } }
-    }
-
-    private fun signInWithGoogle(callback: (Result<String>) -> Unit) {
-        val webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
-        if (webClientId.isBlank()) {
-            callback(Result.failure(IllegalStateException("Google OAuth is not configured. Add the GOOGLE_WEB_CLIENT_ID repository secret after configuring Google in Supabase.")))
-            return
-        }
-        lifecycleScope.launch {
-            try {
-                val option = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setServerClientId(webClientId)
-                    .setAutoSelectEnabled(false)
-                    .build()
-                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                val credential = CredentialManager.create(this@MainActivity)
-                    .getCredential(this@MainActivity, request).credential
-                if (credential !is CustomCredential ||
-                    credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    throw IllegalStateException("Google did not return a valid ID token.")
-                }
-                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
-                val accessToken = exchangeGoogleToken(idToken)
-                callback(Result.success(accessToken))
-            } catch (error: Exception) {
-                callback(Result.failure(error))
+        setContent {
+            MaitriTheme {
+                LoginScreen(
+                    sendCode = { email, done ->
+                        lifecycleScope.launch {
+                            runCatching { auth.sendEmailOtp(email) }
+                                .onSuccess { done(Result.success(Unit)) }
+                                .onFailure { done(Result.failure(it)) }
+                        }
+                    },
+                    verifyCode = { email, code, done ->
+                        lifecycleScope.launch {
+                            runCatching { auth.verifyEmailOtp(email, code) }
+                                .onSuccess { session ->
+                                    sessionStore.save(session)
+                                    done(Result.success(session))
+                                }
+                                .onFailure { done(Result.failure(it)) }
+                        }
+                    },
+                    signOut = { sessionStore.clear() }
+                )
             }
-        }
-    }
-
-    private suspend fun exchangeGoogleToken(idToken: String): String = withContext(Dispatchers.IO) {
-        val payload = JSONObject().put("provider", "google").put("id_token", idToken).toString()
-        val request = Request.Builder()
-            .url("${BuildConfig.SUPABASE_URL}/auth/v1/token?grant_type=id_token")
-            .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .build()
-        OkHttpClient().newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val detail = runCatching { JSONObject(body).optString("msg") }.getOrDefault("")
-                throw IOException(detail.ifBlank { "Supabase sign-in failed (HTTP ${response.code})." })
-            }
-            JSONObject(body).optString("access_token").takeIf(String::isNotBlank)
-                ?: throw IOException("Authentication response did not include an access token.")
         }
     }
 }
@@ -105,96 +76,160 @@ private fun MaitriTheme(content: @Composable () -> Unit) {
         colorScheme = lightColorScheme(
             primary = Midnight, secondary = Gold, background = Cream,
             surface = Color.White, onPrimary = Color.White, onBackground = Ink
-        ),
-        content = content
+        ), content = content
     )
 }
 
 @Composable
-private fun MaitriLogin(onGoogleSignIn: ((Result<String>) -> Unit) -> Unit) {
+private fun LoginScreen(
+    sendCode: (String, (Result<Unit>) -> Unit) -> Unit,
+    verifyCode: (String, String, (Result<AuthSession>) -> Unit) -> Unit,
+    signOut: () -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var signedIn by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var signedIn by remember { mutableStateOf<AuthSession?>(null) }
 
     Box(Modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(Midnight, DeepBlue, Color(0xFF244D78)))
     )) {
         Column(
-            modifier = Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 24.dp),
+            Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                modifier = Modifier.size(88.dp), shape = CircleShape,
-                color = Gold.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, Gold.copy(alpha = 0.7f))
+                Modifier.size(82.dp), shape = CircleShape,
+                color = Gold.copy(alpha = .16f),
+                border = BorderStroke(1.dp, Gold.copy(alpha = .7f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Spa, contentDescription = "Maitri symbol", tint = Gold, modifier = Modifier.size(48.dp))
+                    Icon(Icons.Default.Spa, "Maitri", tint = Gold, modifier = Modifier.size(46.dp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("मैत्री", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            Text("MAITRI", color = Gold, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Connect through friendship, wisdom and compassion",
+                color = Color.White.copy(alpha = .82f), textAlign = TextAlign.Center, fontSize = 14.sp)
+            Spacer(Modifier.height(26.dp))
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp),
+                color = Cream, shadowElevation = 12.dp) {
+                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (signedIn == null) {
+                        Text(if (sent) "Verify your email" else "Welcome to Maitri",
+                            color = Midnight, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(if (sent) "Enter the 6-digit code sent to $email"
+                            else "Sign in or create your account with email",
+                            color = Ink.copy(alpha = .72f), fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(18.dp))
+                        OutlinedTextField(
+                            value = email, onValueChange = { email = it.trim(); notice = null },
+                            modifier = Modifier.fillMaxWidth(), enabled = !sent && !busy,
+                            singleLine = true, label = { Text("Email address") },
+                            leadingIcon = { Icon(Icons.Default.Mail, null) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        if (sent) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = otp,
+                                onValueChange = { otp = it.filter(Char::isDigit).take(6); notice = null },
+                                modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                                label = { Text("6-digit verification code") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = {
+                                busy = true; notice = null
+                                if (!sent) sendCode(email) { result ->
+                                    busy = false
+                                    result.onSuccess {
+                                        sent = true
+                                        notice = "Code sent. Check your inbox and spam folder."
+                                    }.onFailure { notice = it.message ?: "Could not send code." }
+                                } else verifyCode(email, otp) { result ->
+                                    busy = false
+                                    result.onSuccess { signedIn = it }
+                                        .onFailure { notice = it.message ?: "Incorrect or expired code." }
+                                }
+                            },
+                            enabled = !busy && if (sent) otp.length == 6
+                                else email.contains("@") && email.substringAfter("@").contains("."),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Midnight)
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(when { busy && sent -> "Verifying…"; busy -> "Sending code…"
+                                sent -> "Verify and continue"; else -> "Send verification code" },
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        if (sent && !busy) {
+                            TextButton(onClick = { sent = false; otp = ""; notice = null }) {
+                                Text("Change email address")
+                            }
+                            TextButton(onClick = {
+                                busy = true
+                                sendCode(email) { result ->
+                                    busy = false
+                                    result.onSuccess { notice = "A new code has been sent." }
+                                        .onFailure { notice = it.message ?: "Could not resend code." }
+                                }
+                            }) { Text("Resend code") }
+                        }
+                        notice?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, color = if (it.startsWith("Code sent") || it.startsWith("A new"))
+                                Color(0xFF236342) else Color(0xFF9A3E32),
+                                fontSize = 12.sp, textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        Text("Welcome to Maitri", color = Midnight, fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Email verified successfully", color = Color(0xFF236342),
+                            fontWeight = FontWeight.SemiBold)
+                        Text(signedIn?.email.orEmpty(), color = Ink)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Your Maitri account is ready. Community features are being developed.",
+                            color = Ink.copy(alpha = .75f), textAlign = TextAlign.Center, fontSize = 13.sp)
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = {
+                            signOut(); signedIn = null; sent = false; otp = ""
+                        }) { Text("Sign out") }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, tint = DeepBlue.copy(alpha = .7f),
+                            modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Secure email verification • Your privacy matters",
+                            color = Ink.copy(alpha = .65f), fontSize = 11.sp)
+                    }
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("मैत्री", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-            Text("MAITRI", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("Connect through friendship, wisdom and compassion",
-                color = Color.White.copy(alpha = 0.82f), textAlign = TextAlign.Center, fontSize = 14.sp)
-            Spacer(Modifier.height(30.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-                color = Cream, shadowElevation = 12.dp
-            ) {
-                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (signedIn) "Welcome to Maitri" else "Welcome",
-                        color = Midnight, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(if (signedIn) "Your Google account is connected." else "Sign in securely with your Google account",
-                        color = Ink.copy(alpha = 0.7f), fontSize = 13.sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(22.dp))
-                    Button(
-                        onClick = {
-                            busy = true
-                            message = null
-                            onGoogleSignIn { result ->
-                                busy = false
-                                result.onSuccess {
-                                    signedIn = true
-                                    message = "Authentication succeeded. Secure session persistence and the community home screen are next."
-                                }.onFailure { message = it.message ?: "Unable to sign in. Please try again." }
-                            }
-                        },
-                        enabled = !busy && !signedIn,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Midnight)
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Connecting…")
-                        } else Text(if (signedIn) "Signed in" else "Continue with Google", fontWeight = FontWeight.SemiBold)
-                    }
-                    message?.let {
-                        Spacer(Modifier.height(14.dp))
-                        Text(it, color = if (signedIn) Color(0xFF236342) else Color(0xFF9A3E32),
-                            fontSize = 12.sp, textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = DeepBlue.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Secure sign-in • Your privacy matters", color = Ink.copy(alpha = 0.65f), fontSize = 11.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Language, contentDescription = null, tint = Gold, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Language, null, tint = Gold, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("हिन्दी  •  English  •  Pāli", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                Text("हिन्दी  •  English  •  Pāli", color = Color.White.copy(alpha = .9f), fontSize = 13.sp)
             }
         }
         Text("A community rooted in compassion",
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-            color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
+            color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
     }
 }
