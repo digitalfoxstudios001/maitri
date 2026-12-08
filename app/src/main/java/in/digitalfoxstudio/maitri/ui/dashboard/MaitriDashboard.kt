@@ -584,6 +584,8 @@ private fun CalendarContent(events: List<JSONObject>) {
 
 @Composable
 private fun ProfileContent(profile: JSONObject, session: AuthSession) {
+    val context = LocalContext.current
+    val appDownloadUrl = "https://github.com/digitalfoxstudios001/maitri/releases/latest"
     val photoUrl = profile.optString("avatar_url").ifBlank { session.googlePhotoUrl }
     val fullName = profile.optString("display_name").ifBlank { session.fullName.ifBlank { session.email.substringBefore("@") } }
     Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -608,6 +610,37 @@ private fun ProfileContent(profile: JSONObject, session: AuthSession) {
                 ProfileRow("Language", when (profile.optString("preferred_language", "hi")) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
                 ProfileRow("Privacy", if (profile.optBoolean("is_private")) "Private profile" else "Public profile")
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = Gold)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Get Maitri app", color = Navy, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Share the official download page with friends.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Text(appDownloadUrl, color = Blue, fontSize = 11.sp)
+                Button(
+                    onClick = {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Download Maitri app")
+                            putExtra(Intent.EXTRA_TEXT, "Join me on Maitri – a community rooted in friendship, wisdom and compassion. Download the app here: $appDownloadUrl")
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Maitri app"))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share app download link")
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
