@@ -30,7 +30,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
         val profile = ensureProfile(session)
         val posts = getArray(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,profiles!posts_author_id_fkey(display_name,username,avatar_url)&order=created_at.desc&limit=30",
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url)&order=created_at.desc&limit=30",
             session.accessToken
         ).toObjectList()
         val requests = getArray(
@@ -70,7 +70,12 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         if (existing.length() > 0) {
             val current = existing.getJSONObject(0)
             val updates = JSONObject()
-            if (current.optString("display_name").isBlank() && session.fullName.isNotBlank()) {
+            val oldName = current.optString("display_name")
+            val emailName = session.email.substringBefore("@").replace(Regex("[._-]+"), " ")
+                .trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            if (session.fullName.isNotBlank() &&
+                (oldName.isBlank() || oldName.equals(emailName, ignoreCase = true) || oldName == current.optString("username"))
+            ) {
                 updates.put("display_name", session.fullName)
             }
             if (current.optString("avatar_url").isBlank() && session.googlePhotoUrl.isNotBlank()) {
@@ -95,7 +100,6 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             .put("display_name", session.fullName.ifBlank { display.ifBlank { "Maitri Member" } })
             .put("avatar_url", session.googlePhotoUrl.ifBlank { JSONObject.NULL })
             .put("preferred_language", "hi")
-            .put("avatar_url", session.googlePhotoUrl.ifBlank { JSONObject.NULL })
         val response = request(
             "profiles",
             session.accessToken,
