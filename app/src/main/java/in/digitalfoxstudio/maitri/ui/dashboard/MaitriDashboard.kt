@@ -44,6 +44,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -552,10 +553,12 @@ private fun DashboardHeader(
         ).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(shape = CircleShape, color = Gold.copy(alpha = .18f), modifier = Modifier.size(42.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Spa, null, tint = Gold, modifier = Modifier.size(26.dp))
-            }
+        Surface(shape = CircleShape, color = Color.White.copy(alpha = .16f), modifier = Modifier.size(42.dp)) {
+            Image(
+                painter = painterResource(id = R.drawable.launcher_lotus_foreground),
+                contentDescription = "Maitri lotus logo",
+                modifier = Modifier.padding(5.dp)
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
