@@ -67,8 +67,9 @@ class PeerCallEngine(
 
     private fun createCameraTrack(): VideoTrack? {
         val camera2 = runCatching { Camera2Enumerator(context) }.getOrNull()
-        val camera2Name = camera2?.deviceNames?.firstOrNull { camera2.isFrontFacing(it) }
-            ?: camera2?.deviceNames?.firstOrNull()
+        val camera2Name = camera2?.let { enumerator ->
+            enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull()
+        }
         val videoCapturer = if (camera2 != null && camera2Name != null) camera2.createCapturer(camera2Name, null)
         else {
             val camera1 = Camera1Enumerator(true)
