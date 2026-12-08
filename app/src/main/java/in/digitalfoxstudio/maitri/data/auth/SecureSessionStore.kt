@@ -37,6 +37,27 @@ class SecureSessionStore(context: Context) {
             .apply()
     }
 
+    fun load(): AuthSession? {
+        val encrypted = preferences.getString("ciphertext", null) ?: return null
+        val iv = preferences.getString("iv", null) ?: return null
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                getOrCreateKey(),
+                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))
+            )
+            val plain = cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP))
+            val json = JSONObject(String(plain, Charsets.UTF_8))
+            AuthSession(
+                accessToken = json.getString("access_token"),
+                refreshToken = json.getString("refresh_token"),
+                email = json.optString("email"),
+                userId = json.getString("user_id")
+            )
+        }.getOrNull()
+    }
+
     fun clear() {
         preferences.edit().clear().apply()
     }
