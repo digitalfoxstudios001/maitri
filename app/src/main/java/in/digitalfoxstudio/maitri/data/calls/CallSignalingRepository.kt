@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.time.Instant
 
 /**
  * Free call signalling over the existing Supabase REST API.
@@ -52,7 +53,7 @@ class CallSignalingRepository(private val client: OkHttpClient = OkHttpClient())
 
     suspend fun setStatus(session: AuthSession, callId: String, status: String) = withContext(Dispatchers.IO) {
         require(status in setOf("rejected", "cancelled", "ended", "missed"))
-        patchCall(session, callId, JSONObject().put("status", status).put("ended_at", "now()"))
+        patchCall(session, callId, JSONObject().put("status", status).put("ended_at", Instant.now().toString()))
     }
 
     suspend fun addIceCandidate(session: AuthSession, callId: String, candidate: JSONObject) = withContext(Dispatchers.IO) {
