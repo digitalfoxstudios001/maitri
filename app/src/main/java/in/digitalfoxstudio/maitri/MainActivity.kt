@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,7 +124,9 @@ private fun MaitriLogin(
         )
     ) {
         Column(
-            Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().align(Alignment.TopCenter)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
@@ -156,10 +159,34 @@ private fun MaitriLogin(
                         )
                         Spacer(Modifier.height(7.dp))
                         Text(
-                            "Sign up or sign in with email or mobile number and password.",
+                            "Choose Google for the quickest sign-in, or use email/mobile and password.",
                             color = Ink.copy(alpha = .72f), textAlign = TextAlign.Center, fontSize = 13.sp
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                busy = true
+                                message = null
+                                googleSignIn { result ->
+                                    busy = false
+                                    result.onSuccess { session = it }
+                                        .onFailure { message = it.message ?: "Google sign-in failed. Please try again." }
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            border = BorderStroke(1.dp, DeepBlue.copy(alpha = .35f))
+                        ) {
+                            Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Continue with Google", color = Midnight, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            "OR CONTINUE WITH EMAIL OR MOBILE",
+                            color = Ink.copy(alpha = .58f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = { usePhone = false; identifier = ""; message = null },
@@ -252,25 +279,6 @@ private fun MaitriLogin(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        OutlinedButton(
-                            onClick = {
-                                busy = true
-                                message = null
-                                googleSignIn { result ->
-                                    busy = false
-                                    result.onSuccess { session = it }
-                                        .onFailure { message = it.message ?: "Google sign-in failed. Please try again." }
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(15.dp),
-                            border = BorderStroke(1.dp, DeepBlue.copy(alpha = .35f))
-                        ) {
-                            Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Continue with Google", color = Midnight, fontWeight = FontWeight.SemiBold)
-                        }
                         TextButton(
                             onClick = {
                                 createAccount = !createAccount
@@ -287,7 +295,7 @@ private fun MaitriLogin(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Google sign-in or email/mobile password. No OTP or SMS required.",
+                            "No OTP or SMS required.",
                             color = Ink.copy(alpha = .62f), fontSize = 11.sp, textAlign = TextAlign.Center
                         )
                     } else {
@@ -319,10 +327,5 @@ private fun MaitriLogin(
                 Text("हिन्दी  •  English  •  Pāli", color = Color.White.copy(alpha = .9f), fontSize = 13.sp)
             }
         }
-        Text(
-            "A community rooted in compassion",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
-            color = Color.White.copy(alpha = .7f), fontSize = 12.sp
-        )
     }
 }
