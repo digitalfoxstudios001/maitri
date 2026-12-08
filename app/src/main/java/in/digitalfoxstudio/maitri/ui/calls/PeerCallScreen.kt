@@ -162,6 +162,11 @@ fun PeerCallScreen(
                     }
                 }
             } catch (_: Exception) { }
+            if (incomingCallId == null && System.currentTimeMillis() - ringingStartedAt > 45_000) {
+                runCatching { signaling.setStatus(session, callId, "missed") }
+                status = "No answer — your friend may be offline."
+                break
+            }
             delay(1400)
         }
     }
