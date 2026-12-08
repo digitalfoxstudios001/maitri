@@ -106,6 +106,9 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     val galleryPostPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         postAttachments = (postAttachments + uris).distinct().take(10)
     }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        galleryPostPicker.launch("image/*")
+    }
     val filePostPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         postAttachments = (postAttachments + uris).distinct().take(10)
     }
@@ -262,7 +265,10 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                         placeholder = { Text("Share a thought, learning or moment…") }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        TextButton(onClick = { galleryPostPicker.launch("image/*") }) {
+                        TextButton(onClick = {
+                            if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) mediaPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                            else galleryPostPicker.launch("image/*")
+                        }) {
                             Icon(Icons.Default.PhotoLibrary, null); Text("Photos")
                         }
                         TextButton(onClick = { cameraPostPicker.launch(null) }) {
