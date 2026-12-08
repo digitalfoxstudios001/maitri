@@ -8,6 +8,7 @@ import java.io.File
 import android.provider.Settings
 import android.content.Context
 import android.Manifest
+import android.os.Build
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -724,8 +725,23 @@ private fun PlacesContent(places: List<JSONObject>) {
             }.maxByOrNull { it.time }
         }.getOrNull()
         currentLocation = last
-        locationMessage = if (last != null) "Nearby places are sorted by distance from your current location."
-            else "Location is allowed, but your device has no recent location yet. Turn on device location and try again."
+        locationMessage = if (last != null) "Nearby places are sorted by your location. Your coordinates are not saved to your profile."
+            else "Getting a current location…"
+        if (last == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            runCatching {
+                manager.getCurrentLocation(provider, null, context.mainExecutor) { fresh ->
+                    if (fresh != null) {
+                        currentLocation = fresh
+                        locationMessage = "Nearby places are sorted by your location. Your coordinates are not saved to your profile."
+                    } else {
+                        locationMessage = "No recent location is available. Turn on device location and try again."
+                    }
+                }
+            }.onFailure {
+                locationMessage = "Could not get your location. You can still browse all places."
+            }
+        }
     }
 
     val locationPermission = rememberLauncherForActivityResult(
