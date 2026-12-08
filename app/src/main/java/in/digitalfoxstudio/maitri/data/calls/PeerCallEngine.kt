@@ -59,17 +59,17 @@ class PeerCallEngine(
         audioTrack = factory.createAudioTrack("maitri_audio", audioSource)
         audioTrack.setEnabled(true)
 
-        localVideoTrack = if (videoEnabled) createCameraTrack() else null
+        localVideoTrack = if (videoEnabled) runCatching { createCameraTrack() }.getOrNull() else null
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.isSpeakerphoneOn = true
         createPeer()
     }
 
     private fun createCameraTrack(): VideoTrack? {
-        val camera2 = Camera2Enumerator(context)
-        val camera2Name = camera2.deviceNames.firstOrNull { camera2.isFrontFacing(it) }
-            ?: camera2.deviceNames.firstOrNull()
-        val videoCapturer = if (camera2Name != null) camera2.createCapturer(camera2Name, null)
+        val camera2 = runCatching { Camera2Enumerator(context) }.getOrNull()
+        val camera2Name = camera2?.deviceNames?.firstOrNull { camera2.isFrontFacing(it) }
+            ?: camera2?.deviceNames?.firstOrNull()
+        val videoCapturer = if (camera2 != null && camera2Name != null) camera2.createCapturer(camera2Name, null)
         else {
             val camera1 = Camera1Enumerator(true)
             val name = camera1.deviceNames.firstOrNull { camera1.isFrontFacing(it) } ?: camera1.deviceNames.firstOrNull()
