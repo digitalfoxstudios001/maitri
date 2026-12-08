@@ -64,49 +64,67 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     private fun ensureProfile(session: AuthSession): JSONObject {
         val existing = getArray(
-            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language&id=eq.${session.userId}&limit=1",
+            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language,is_private,location&id=eq.${session.userId}&limit=1",
             session.accessToken
         )
+        val baseName = session.fullName.ifBlank { session.email.substringBefore("@") }
+        val baseHandle = baseName.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(24)
+            .ifBlank { "maitri_member" }
+        val stableSuffix = session.userId.replace("-", "").takeLast(6).lowercase()
+
         if (existing.length() > 0) {
             val current = existing.getJSONObject(0)
             val updates = JSONObject()
             val oldName = current.optString("display_name")
-            val emailName = session.email.substringBefore("@").replace(Regex("[._-]+"), " ")
-                .trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            val emailName = session.email.substringBefore("@").replace(Regex("[._-]+"), " ").trim()
             if (session.fullName.isNotBlank() &&
                 (oldName.isBlank() || oldName.equals(emailName, ignoreCase = true) || oldName == current.optString("username"))
-            ) {
-                updates.put("display_name", session.fullName)
+            ) updates.put("display_name", session.fullName)
+
+            val oldHandle = current.optString("username").takeUnless { it.isBlank() || it == "null" }
+            if (oldHandle == null) {
+                val preferred = baseHandle
+                val candidate = runCatching {
+                    request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH",
+                        JSONObject().put("username", preferred).toString(), "return=minimal")
+                    preferred
+                }.getOrElse {
+                    val unique = "${baseHandle.take(17)}_${stableSuffix}"
+                    request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH",
+                        JSONObject().put("username", unique).toString(), "return=minimal")
+                    unique
+                }
+                updates.put("username", candidate)
             }
-            if (current.optString("avatar_url").isBlank() && session.googlePhotoUrl.isNotBlank()) {
+            val oldAvatar = current.optString("avatar_url").takeUnless { it.isBlank() || it == "null" }.orEmpty()
+            val isGoogleAvatar = oldAvatar.contains("googleusercontent.com") || oldAvatar.contains("google.com")
+            if (session.googlePhotoUrl.isNotBlank() && (oldAvatar.isBlank() || isGoogleAvatar) && oldAvatar != session.googlePhotoUrl) {
                 updates.put("avatar_url", session.googlePhotoUrl)
             }
             if (updates.length() > 0) {
                 request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH", updates.toString(), "return=minimal")
-                current.put("display_name", updates.optString("display_name", current.optString("display_name")))
-                current.put("avatar_url", updates.optString("avatar_url", current.optString("avatar_url")))
+                for (key in listOf("display_name", "username", "avatar_url")) {
+                    if (updates.has(key)) current.put(key, updates.optString(key))
+                }
             }
             return current
         }
 
-        val local = session.email.substringBefore("@").lowercase()
-            .replace(Regex("[^a-z0-9_]"), "").take(18).ifBlank { "maitri_user" }
-        val suffix = session.userId.replace("-", "").take(6).lowercase()
-        val display = session.email.substringBefore("@").replace(Regex("[._-]+"), " ")
-            .trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         val payload = JSONObject()
             .put("id", session.userId)
-            .put("username", "${local}_${suffix}")
-            .put("display_name", session.fullName.ifBlank { display.ifBlank { "Maitri Member" } })
+            .put("username", baseHandle)
+            .put("display_name", baseName.ifBlank { "Maitri Member" })
             .put("avatar_url", session.googlePhotoUrl.ifBlank { JSONObject.NULL })
             .put("preferred_language", "hi")
-        val response = request(
-            "profiles",
-            session.accessToken,
-            "POST",
-            payload.toString(),
-            "return=representation"
-        )
+        val response = runCatching {
+            request("profiles", session.accessToken, "POST", payload.toString(), "return=representation")
+        }.getOrElse {
+            payload.put("username", "${baseHandle.take(17)}_${stableSuffix}")
+            request("profiles", session.accessToken, "POST", payload.toString(), "return=representation")
+        }
         val rows = JSONArray(response)
         if (rows.length() > 0) return rows.getJSONObject(0)
         throw IOException("Your account is signed in, but Maitri could not create your profile.")
