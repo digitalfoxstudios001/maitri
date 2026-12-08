@@ -267,7 +267,7 @@ private fun HomeContent(
                 )
             }
         } else {
-            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post) }
+            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post, session.userId, data.profile) }
         }
         item { Text("A community rooted in compassion", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
     }
@@ -305,17 +305,29 @@ private fun SectionHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun PostCard(post: JSONObject) {
-    val author = post.optJSONObject("profiles")
+private fun PostCard(post: JSONObject, currentUserId: String, currentProfile: JSONObject) {
+    val author = post.optJSONObject("author") ?: post.optJSONObject("profiles")
+    val isOwnPost = post.optString("author_id") == currentUserId
     val name = author?.optString("display_name").orEmpty().ifBlank {
-        author?.optString("username").orEmpty().ifBlank { "Maitri member" }
+        if (isOwnPost) currentProfile.optString("display_name") else ""
+    }.ifBlank {
+        author?.optString("username").orEmpty().ifBlank {
+            if (isOwnPost) currentProfile.optString("username").ifBlank { "Maitri member" } else "Maitri member"
+        }
+    }
+    val avatar = author?.optString("avatar_url").orEmpty().ifBlank {
+        if (isOwnPost) currentProfile.optString("avatar_url") else ""
     }
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Person, null, tint = Navy)
+                    if (avatar.isNotBlank()) {
+                        AsyncImage(model = avatar, contentDescription = "Post author profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Person, null, tint = Navy)
+                        }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
