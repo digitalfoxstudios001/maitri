@@ -985,9 +985,6 @@ private fun ChatThreadContent(
     var errorText by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val attachmentMimeTypes = arrayOf("image/*", "video/*", "application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    val chatStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        attachmentPicker.launch(attachmentMimeTypes)
-    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = true
@@ -998,6 +995,9 @@ private fun ChatThreadContent(
                 busy = false
             }
         }
+    }
+    val chatStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        attachmentPicker.launch(attachmentMimeTypes)
     }
     suspend fun loadNow() {
         runCatching { repository.loadMessages(session, chatId) }
