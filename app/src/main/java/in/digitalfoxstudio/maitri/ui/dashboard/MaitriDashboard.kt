@@ -2,6 +2,12 @@ package `in`.digitalfoxstudio.maitri.ui.dashboard
 
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
+import android.provider.Settings
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +50,7 @@ private val Muted = Color(0xFF697789)
 private val Green = Color(0xFF2C7655)
 
 @Composable
-fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
+fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<DashboardSnapshot?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -264,7 +270,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
                         2 -> ChatsContent(data.conversations)
                         3 -> PlacesContent(data.places)
                         4 -> CalendarContent(data.events)
-                        else -> ProfileContent(data.profile, session)
+                        else -> ProfileContent(data.profile, session, repository, onRefresh = { reload() }, onLogout = onLogout)
                     }
                 }
             }
@@ -583,36 +589,176 @@ private fun CalendarContent(events: List<JSONObject>) {
 }
 
 @Composable
-private fun ProfileContent(profile: JSONObject, session: AuthSession) {
+private fun ProfileContent(
+    profile: JSONObject,
+    session: AuthSession,
+    repository: DashboardRepository,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val appDownloadUrl = "https://github.com/digitalfoxstudios001/maitri/releases/latest"
-    val photoUrl = profile.optString("avatar_url").ifBlank { session.googlePhotoUrl }
+    val photoUrl = profile.optString("avatar_display_url").ifBlank {
+        profile.optString("avatar_url").ifBlank { session.googlePhotoUrl }
+    }
     val fullName = profile.optString("display_name").ifBlank { session.fullName.ifBlank { session.email.substringBefore("@") } }
-    Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(24.dp))
+    var showSettings by remember { mutableStateOf(false) }
+    var showPhotoOptions by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var bio by remember(profile.optString("bio")) { mutableStateOf(profile.optString("bio")) }
+    var privateProfile by remember(profile.optBoolean("is_private")) { mutableStateOf(profile.optBoolean("is_private")) }
+    var language by remember(profile.optString("preferred_language")) { mutableStateOf(profile.optString("preferred_language").ifBlank { "hi" }) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            saving = true
+            runCatching { repository.uploadAvatar(session, context, uri) }
+                .onSuccess { message = "Profile photo updated."; onRefresh() }
+                .onFailure { message = it.message ?: "Photo upload failed." }
+            saving = false
+        }
+    }
+    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) scope.launch {
+            saving = true
+            val bytes = ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                out.toByteArray()
+            }
+            runCatching { repository.uploadAvatarBytes(session, bytes, "image/jpeg") }
+                .onSuccess { message = "Profile photo updated."; onRefresh() }
+                .onFailure { message = it.message ?: "Camera photo upload failed." }
+            saving = false
+        }
+    }
+
+    if (showPhotoOptions) {
+        AlertDialog(
+            onDismissRequest = { showPhotoOptions = false },
+            title = { Text("Change profile picture", color = Navy) },
+            text = { Text("Choose a photo from your gallery or take a new photo with your camera.") },
+            confirmButton = {
+                TextButton(onClick = { showPhotoOptions = false; galleryPicker.launch("image/*") }) { Text("Gallery") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPhotoOptions = false; cameraPicker.launch(null) }) { Text("Camera") }
+            },
+            containerColor = Cream
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) showSettings = false },
+            title = { Text("Profile settings", color = Navy, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = bio, onValueChange = { bio = it.take(500) },
+                        label = { Text("About you") }, placeholder = { Text("Write a short introduction") },
+                        modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Private profile", color = Navy, fontWeight = FontWeight.SemiBold)
+                            Text("Only accepted friends should see private profile details.", color = Muted, fontSize = 11.sp)
+                        }
+                        Switch(checked = privateProfile, onCheckedChange = { privateProfile = it })
+                    }
+                    Text("App language", color = Navy, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("hi" to "हिन्दी", "en" to "English", "pi" to "Pāli").forEach { (code, label) ->
+                            FilterChip(selected = language == code, onClick = { language = code }, label = { Text(label) })
+                        }
+                    }
+                    if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    message?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        runCatching { repository.updateProfile(session, bio, privateProfile, language) }
+                            .onSuccess { message = "Profile settings saved."; showSettings = false; onRefresh() }
+                            .onFailure { message = it.message ?: "Could not save profile settings." }
+                        saving = false
+                    }
+                }) { Text("Save changes") }
+            },
+            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancel") } },
+            containerColor = Cream
+        )
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("Log out of Maitri?", color = Navy) },
+            text = { Text("You will stay signed in until you choose this option. You can sign in again with Google.") },
+            confirmButton = {
+                TextButton(onClick = { showLogoutConfirm = false; onLogout() }) { Text("Log out") }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("Cancel") } },
+            containerColor = Cream
+        )
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(16.dp))
         Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(112.dp)) {
             if (photoUrl.isNotBlank()) {
-                AsyncImage(model = photoUrl, contentDescription = "Google profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(model = photoUrl, contentDescription = "Profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy, modifier = Modifier.size(54.dp)) }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = { showPhotoOptions = true }, enabled = !saving) {
+            Icon(Icons.Default.CameraAlt, null, tint = Navy)
+            Spacer(Modifier.width(6.dp))
+            Text("Change profile picture")
+        }
+        Spacer(Modifier.height(8.dp))
         Text(fullName, color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("@${profile.optString("username")}", color = Muted, fontSize = 12.sp)
+        Text("@${profile.optString("username").takeUnless { it.isBlank() || it == "null" } ?: "creating_id"}", color = Muted, fontSize = 12.sp)
         Text(session.email, color = Muted, fontSize = 12.sp)
         Text("Google account", color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(20.dp))
+        message?.let { Text(it, color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
+        Spacer(Modifier.height(16.dp))
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                ProfileRow("About", profile.optString("bio").ifBlank { "Add a short introduction about yourself." })
+                ProfileRow("About", bio.ifBlank { "Add a short introduction about yourself." })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
-                ProfileRow("Language", when (profile.optString("preferred_language", "hi")) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
+                ProfileRow("Language", when (language) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
-                ProfileRow("Privacy", if (profile.optBoolean("is_private")) "Private profile" else "Public profile")
+                ProfileRow("Privacy", if (privateProfile) "Private profile" else "Public profile")
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ProfileAction("Edit profile & privacy", Icons.Default.ManageAccounts) { showSettings = true }
+                HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileAction("App permissions", Icons.Default.Security) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                }
+                HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileAction("App notifications", Icons.Default.Notifications) {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
+                HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileAction("About Maitri • Version ${BuildConfig.VERSION_NAME}", Icons.Default.Info) {
+                    message = "Maitri — a community rooted in friendship, wisdom and compassion."
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -633,8 +779,7 @@ private fun ProfileContent(profile: JSONObject, session: AuthSession) {
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Share Maitri app"))
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null)
@@ -643,8 +788,27 @@ private fun ProfileContent(profile: JSONObject, session: AuthSession) {
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text("Your name and profile photo are synced from your Google account. Profile photo editing is being connected to secure image storage.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = { showLogoutConfirm = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF9C3D32))
+        ) {
+            Icon(Icons.Default.Logout, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Log out")
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun ProfileAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(icon, null, tint = Gold)
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Navy, modifier = Modifier.weight(1f))
+        Icon(Icons.Default.ChevronRight, null, tint = Muted)
     }
 }
 
