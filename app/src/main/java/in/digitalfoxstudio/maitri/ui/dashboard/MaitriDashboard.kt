@@ -254,76 +254,135 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     }
 
     if (showComposer) {
-        AlertDialog(
-            onDismissRequest = { if (!posting) showComposer = false },
-            title = { Text("Share with the community", color = Navy, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { if (!posting) showComposer = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = Cream,
+                shadowElevation = 18.dp
+            ) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(42.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.EditNote, null, tint = Navy, modifier = Modifier.size(23.dp)) }
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Create a post", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Share a thought or moment with your community", color = Muted, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { if (!posting) showComposer = false }, enabled = !posting) {
+                            Icon(Icons.Default.Close, "Close", tint = Muted)
+                        }
+                    }
+                    HorizontalDivider(color = Color(0xFFE9E2D4))
                     OutlinedTextField(
-                        value = postText, onValueChange = { postText = it },
-                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
-                        placeholder = { Text("Share a thought, learning or moment…") }
+                        value = postText, onValueChange = { postText = it.take(5000) },
+                        modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 7,
+                        placeholder = { Text("What's on your mind? Share something positive…") },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE3DCCF),
+                            focusedContainerColor = Color.White, unfocusedContainerColor = Color.White
+                        )
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        TextButton(onClick = {
-                            if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) mediaPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                            else galleryPostPicker.launch("image/*")
-                        }) {
-                            Icon(Icons.Default.PhotoLibrary, null); Text("Photos")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ADD TO YOUR POST", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("${postText.length}/5000", color = Muted, fontSize = 10.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                                    mediaPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                else galleryPostPicker.launch("image/*")
+                            },
+                            shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, null, tint = Navy, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp)); Text("Photo", fontSize = 11.sp)
                         }
-                        TextButton(onClick = { cameraPostPicker.launch(null) }) {
-                            Icon(Icons.Default.CameraAlt, null); Text("Camera")
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f), onClick = { cameraPostPicker.launch(null) },
+                            shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, null, tint = Navy, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp)); Text("Camera", fontSize = 11.sp)
                         }
-                        TextButton(onClick = { filePostPicker.launch(arrayOf("*/*")) }) {
-                            Icon(Icons.Default.AttachFile, null); Text("Files")
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f), onClick = { filePostPicker.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)
+                        ) {
+                            Icon(Icons.Default.AttachFile, null, tint = Navy, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp)); Text("File", fontSize = 11.sp)
                         }
                     }
                     if (postAttachments.isNotEmpty()) {
-                        Text("${postAttachments.size} attachment(s) selected", color = Navy, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            postAttachments.take(4).forEach { uri ->
-                                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFF1EBDD)) {
-                                    if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
-                                        AsyncImage(model = uri, contentDescription = "Selected post image", modifier = Modifier.size(64.dp), contentScale = ContentScale.Crop)
-                                    } else {
-                                        Column(Modifier.width(76.dp).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(Icons.Default.InsertDriveFile, null, tint = Navy)
-                                            Text(context.contentResolver.getType(uri)?.substringAfter("/") ?: "File", fontSize = 9.sp, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${postAttachments.size} attachment(s)", color = Navy, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { postAttachments = emptyList() }, enabled = !posting) {
+                                Text("Remove all", color = Color(0xFF9C3D32), fontSize = 11.sp)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            postAttachments.take(5).forEachIndexed { index, uri ->
+                                Box {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF1EBDD)) {
+                                        if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
+                                            AsyncImage(model = uri, contentDescription = "Selected attachment",
+                                                modifier = Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                                        } else {
+                                            Column(Modifier.size(58.dp).padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center) {
+                                                Icon(Icons.Default.InsertDriveFile, null, tint = Navy)
+                                                Text("File", fontSize = 9.sp, color = Muted)
+                                            }
                                         }
                                     }
+                                    IconButton(
+                                        onClick = { postAttachments = postAttachments.filterIndexed { i, _ -> i != index } },
+                                        modifier = Modifier.align(Alignment.TopEnd).size(20.dp), enabled = !posting
+                                    ) { Icon(Icons.Default.Cancel, "Remove attachment", tint = Color(0xFF9C3D32), modifier = Modifier.size(17.dp)) }
                                 }
                             }
                         }
-                        TextButton(onClick = { postAttachments = emptyList() }) { Text("Remove all attachments") }
+                        if (postAttachments.size > 5) Text("+${postAttachments.size - 5} more files selected", color = Muted, fontSize = 10.sp)
                     }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = (postText.isNotBlank() || postAttachments.isNotEmpty()) && !posting,
-                    onClick = {
-                        posting = true
-                        scope.launch {
-                            runCatching { repository.createPostWithAttachments(session, postText, context, postAttachments) }
-                                .onSuccess {
-                                    postText = ""
-                                    postAttachments = emptyList()
-                                    showComposer = false
-                                    reload()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { showComposer = false }, enabled = !posting,
+                            modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(15.dp)
+                        ) { Text("Cancel") }
+                        Button(
+                            enabled = (postText.isNotBlank() || postAttachments.isNotEmpty()) && !posting,
+                            onClick = {
+                                posting = true
+                                scope.launch {
+                                    runCatching { repository.createPostWithAttachments(session, postText, context, postAttachments) }
+                                        .onSuccess { postText = ""; postAttachments = emptyList(); showComposer = false; reload() }
+                                        .onFailure { error = it.message ?: "Could not publish your post." }
+                                    posting = false
                                 }
-                                .onFailure { error = it.message ?: "Could not publish your post." }
-                            posting = false
+                            },
+                            modifier = Modifier.weight(1.4f).height(48.dp), shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Navy)
+                        ) {
+                            if (posting) {
+                                CircularProgressIndicator(Modifier.size(17.dp), color = Color.White, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp)); Text("Publishing…")
+                            } else {
+                                Icon(Icons.Default.Send, null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(7.dp)); Text("Publish post", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                ) { Text(if (posting) "Publishing…" else "Publish") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showComposer = false }, enabled = !posting) { Text("Cancel") }
-            },
-            containerColor = Cream
-        )
+                }
+            }
+        }
     }
-
     Scaffold(
         containerColor = Cream,
         bottomBar = {
@@ -1168,6 +1227,11 @@ private fun ProfileContent(
                         }
                         Switch(checked = privateProfile, onCheckedChange = { privateProfile = it })
                     }
+                    Text("Time zone", color = Navy, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${java.util.TimeZone.getDefault().id} · Automatically follows your device location/time-zone setting",
+                        color = Muted, fontSize = 11.sp
+                    )
                     Text("App language", color = Navy, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("hi" to "हिन्दी", "en" to "English", "pi" to "Pāli").forEach { (code, label) ->
@@ -1381,7 +1445,7 @@ private fun formatSocialTimestamp(raw: String, nowMillis: Long = System.currentT
                 "$hours hour" + if (hours == 1) " ago" else "s ago"
             }
             else -> DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.getDefault())
-                .withZone(ZoneId.systemDefault()).format(instant)
+                .withZone(ZoneId.of(java.util.TimeZone.getDefault().id)).format(instant)
         }
     }.getOrElse { raw.take(16).replace("T", " ") }
 }
