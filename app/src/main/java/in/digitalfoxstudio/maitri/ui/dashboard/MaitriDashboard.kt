@@ -846,7 +846,7 @@ private fun FriendsContent(
                 Card(Modifier.fillMaxWidth().clickable { onOpenChat(person) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(shape = CircleShape, color = Color(0xFFE8EDF5), modifier = Modifier.size(44.dp)) {
-                            val avatar = person.optString("avatar_url")
+                            val avatar = person.optString("avatar_display_url").ifBlank { person.optString("avatar_url") }
                             if (avatar.isNotBlank()) AsyncImage(avatar, "Friend profile", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy) }
                         }
@@ -922,7 +922,7 @@ private fun PublicProfileDialog(profile: JSONObject, session: AuthSession, repos
     var message by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onClose, title = { Text("Member profile", color = Navy) },
         text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val photo = profile.optString("avatar_url")
+            val photo = profile.optString("avatar_display_url").ifBlank { profile.optString("avatar_url") }
             if (photo.isNotBlank()) AsyncImage(photo, "Profile picture", Modifier.size(84.dp).clip(CircleShape), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.AccountCircle, null, Modifier.size(84.dp), tint = Gold)
             Text(profile.optString("display_name", "Maitri member"), color = Navy, fontWeight = FontWeight.Bold)
@@ -984,6 +984,12 @@ private fun ChatThreadContent(
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    suspend fun loadNow() {
+        runCatching { repository.loadMessages(session, chatId) }
+            .onSuccess { messages = it; errorText = null }
+            .onFailure { errorText = it.message ?: "Could not load messages." }
+    }
+    fun refreshMessages() { scope.launch { loadNow() } }
     val attachmentMimeTypes = arrayOf("image/*", "video/*", "application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -999,12 +1005,6 @@ private fun ChatThreadContent(
     val chatStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         attachmentPicker.launch(attachmentMimeTypes)
     }
-    suspend fun loadNow() {
-        runCatching { repository.loadMessages(session, chatId) }
-            .onSuccess { messages = it; errorText = null }
-            .onFailure { errorText = it.message ?: "Could not load messages." }
-    }
-    fun refreshMessages() { scope.launch { loadNow() } }
     LaunchedEffect(chatId) {
         loadNow()
         while (true) { delay(2500); loadNow() }
