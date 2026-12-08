@@ -60,6 +60,18 @@ class AuthRepository(
         oauthPrefs.edit().remove("verifier").apply()
         sessionFrom(result, "")
     }
+    suspend fun refreshSession(session: AuthSession): AuthSession = withContext(Dispatchers.IO) {
+        val result = execute(
+            "/auth/v1/token?grant_type=refresh_token",
+            JSONObject().put("refresh_token", session.refreshToken)
+        )
+        val refreshed = sessionFrom(result, session.email)
+        refreshed.copy(
+            fullName = refreshed.fullName.ifBlank { session.fullName },
+            googlePhotoUrl = refreshed.googlePhotoUrl.ifBlank { session.googlePhotoUrl }
+        )
+    }
+
     private val jsonType = "application/json".toMediaType()
 
     suspend fun signUp(identifier: String, password: String, usePhone: Boolean): AuthSession =
