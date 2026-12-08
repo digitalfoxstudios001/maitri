@@ -49,7 +49,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30"
         )
         val requests = safeRows(
-            "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
         )
         val conversations = safeRows(
             "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at,messages(body,created_at))&messages.order=created_at.desc&messages.limit=1&user_id=eq.${session.userId}&order=joined_at.desc&limit=30"
@@ -75,6 +75,19 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         DashboardSnapshot(profile, posts, requests, conversations, places, events)
     }
 
+
+    suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
+        if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
+        getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.\${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+    }
+    suspend fun sendFriendRequest(session: AuthSession, receiverId: String) = withContext(Dispatchers.IO) {
+        request("friend_requests", session.accessToken, "POST", JSONObject().put("sender_id", session.userId).put("receiver_id", receiverId).put("status", "pending").toString(), "return=minimal")
+    }
+    suspend fun respondToFriendRequest(session: AuthSession, requestId: String, status: String) = withContext(Dispatchers.IO) {
+        if (status !in setOf("accepted", "declined", "cancelled")) throw IOException("Invalid friend request action.")
+        request("friend_requests?id=eq.$requestId", session.accessToken, "PATCH", JSONObject().put("status", status).toString(), "return=minimal")
+    }
 
     suspend fun loadMessages(session: AuthSession, conversationId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray(
