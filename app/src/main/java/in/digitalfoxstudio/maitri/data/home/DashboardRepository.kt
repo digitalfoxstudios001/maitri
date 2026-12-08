@@ -101,16 +101,16 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
     suspend fun sendFriendRequest(session: AuthSession, receiverId: String) = withContext(Dispatchers.IO) {
-        if (receiverId == session.userId) throw IOException("You cannot send a request to yourself.")
-        val existing = getArray("friend_requests?select=id,status&sender_id=eq.${session.userId}&receiver_id=eq.$receiverId&limit=1", session.accessToken)
-        if (existing.length() > 0) {
-            val row = existing.getJSONObject(0)
-            if (row.optString("status") == "pending" || row.optString("status") == "accepted") throw IOException("A request already exists or you are already friends.")
-            request("friend_requests?id=eq.${row.optString("id")}", session.accessToken, "PATCH", JSONObject().put("status", "pending").toString(), "return=minimal")
-        } else {
-            request("friend_requests", session.accessToken, "POST", JSONObject().put("sender_id", session.userId).put("receiver_id", receiverId).put("status", "pending").toString(), "return=minimal")
-        }
+        if (receiverId.isBlank() || receiverId == session.userId) throw IOException("Choose another member.")
+        request(
+            "rpc/send_friend_request",
+            session.accessToken,
+            "POST",
+            JSONObject().put("p_receiver_id", receiverId).toString(),
+            "return=representation"
+        )
     }
+
     suspend fun respondToFriendRequest(session: AuthSession, requestId: String, status: String) = withContext(Dispatchers.IO) {
         if (status !in setOf("accepted", "declined", "cancelled")) throw IOException("Invalid friend request action.")
         request("friend_requests?id=eq.$requestId", session.accessToken, "PATCH", JSONObject().put("status", status).toString(), "return=minimal")
