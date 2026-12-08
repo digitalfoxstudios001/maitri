@@ -1,0 +1,531 @@
+package `in`.digitalfoxstudio.maitri.ui.dashboard
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
+import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
+import `in`.digitalfoxstudio.maitri.data.home.DashboardSnapshot
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private val Navy = Color(0xFF102B52)
+private val Blue = Color(0xFF214B78)
+private val Gold = Color(0xFFD6AD55)
+private val Cream = Color(0xFFFFF9ED)
+private val Muted = Color(0xFF697789)
+private val Green = Color(0xFF2C7655)
+
+@Composable
+fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
+    val scope = rememberCoroutineScope()
+    var snapshot by remember { mutableStateOf<DashboardSnapshot?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableIntStateOf(0) }
+    var showComposer by remember { mutableStateOf(false) }
+    var postText by remember { mutableStateOf("") }
+    var posting by remember { mutableStateOf(false) }
+
+    fun reload() {
+        scope.launch {
+            loading = true
+            error = null
+            runCatching { repository.load(session) }
+                .onSuccess { snapshot = it }
+                .onFailure { error = it.message ?: "Unable to load Maitri right now." }
+            loading = false
+        }
+    }
+    LaunchedEffect(session.userId) { reload() }
+
+    if (showComposer) {
+        AlertDialog(
+            onDismissRequest = { if (!posting) showComposer = false },
+            title = { Text("Share with the community", color = Navy, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = postText, onValueChange = { postText = it },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
+                    placeholder = { Text("Share a thought, learning or moment…") }
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = postText.isNotBlank() && !posting,
+                    onClick = {
+                        posting = true
+                        scope.launch {
+                            runCatching { repository.createPost(session, postText) }
+                                .onSuccess {
+                                    postText = ""
+                                    showComposer = false
+                                    reload()
+                                }
+                                .onFailure { error = it.message ?: "Could not publish your post." }
+                            posting = false
+                        }
+                    }
+                ) { Text(if (posting) "Publishing…" else "Publish") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showComposer = false }, enabled = !posting) { Text("Cancel") }
+            },
+            containerColor = Cream
+        )
+    }
+
+    Scaffold(
+        containerColor = Cream,
+        bottomBar = {
+            NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
+                val destinations = listOf(
+                    Triple("Home", Icons.Default.Home, 0),
+                    Triple("Friends", Icons.Default.Groups, 1),
+                    Triple("Chats", Icons.Default.Forum, 2),
+                    Triple("Places", Icons.Default.Place, 3),
+                    Triple("Calendar", Icons.Default.CalendarMonth, 4),
+                    Triple("Profile", Icons.Default.Person, 5)
+                )
+                destinations.forEach { (label, icon, index) ->
+                    NavigationBarItem(
+                        selected = selected == index,
+                        onClick = { selected = index },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label, fontSize = 9.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Navy,
+                            selectedTextColor = Navy,
+                            indicatorColor = Gold.copy(alpha = .22f),
+                            unselectedIconColor = Muted
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            DashboardHeader(
+                title = when (selected) {
+                    1 -> "Friends"
+                    2 -> "Messages"
+                    3 -> "Buddhist places"
+                    4 -> "Buddhist calendar"
+                    5 -> "My profile"
+                    else -> "Maitri community"
+                },
+                onRefresh = { reload() }
+            )
+            if (loading && snapshot == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Navy)
+                }
+            } else if (error != null && snapshot == null) {
+                EmptyState(
+                    icon = Icons.Default.CloudOff,
+                    title = "Couldn't load your dashboard",
+                    detail = error ?: "Please try again.",
+                    action = "Try again",
+                    onAction = { reload() }
+                )
+            } else {
+                val data = snapshot
+                if (data == null) {
+                    EmptyState(Icons.Default.Home, "Welcome to Maitri", "Your community is getting ready.", null, {})
+                } else {
+                    when (selected) {
+                        0 -> HomeContent(
+                            data = data,
+                            session = session,
+                            onCompose = { showComposer = true },
+                            onOpenFriends = { selected = 1 },
+                            onOpenPlaces = { selected = 3 },
+                            onOpenCalendar = { selected = 4 }
+                        )
+                        1 -> FriendsContent(data.friendRequests, session.userId)
+                        2 -> ChatsContent(data.conversations)
+                        3 -> PlacesContent(data.places)
+                        4 -> CalendarContent(data.events)
+                        else -> ProfileContent(data.profile, session)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardHeader(title: String, onRefresh: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(
+            Brush.horizontalGradient(listOf(Navy, Blue))
+        ).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(shape = CircleShape, color = Gold.copy(alpha = .18f), modifier = Modifier.size(42.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Spa, null, tint = Gold, modifier = Modifier.size(26.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("मैत्री  MAITRI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(title, color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
+        }
+        IconButton(onClick = onRefresh) {
+            Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
+        }
+        Icon(Icons.Default.NotificationsNone, "Notifications", tint = Gold, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+private fun HomeContent(
+    data: DashboardSnapshot,
+    session: AuthSession,
+    onCompose: () -> Unit,
+    onOpenFriends: () -> Unit,
+    onOpenPlaces: () -> Unit,
+    onOpenCalendar: () -> Unit
+) {
+    val displayName = data.profile.optString("display_name").ifBlank { session.email.substringBefore("@") }
+    val accepted = (0 until data.friendRequests.lengthSafe()).count {
+        data.friendRequests.getJSONObject(it).optString("status") == "accepted"
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Column {
+                Text("नमो बुद्धाय 🙏", color = Gold.copy(red = .55f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Hello, $displayName", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Welcome to your community of friendship and compassion.", color = Muted, fontSize = 13.sp)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                StatCard("Posts", data.posts.size.toString(), Icons.Default.DynamicFeed, Modifier.weight(1f))
+                StatCard("Friends", accepted.toString(), Icons.Default.Groups, Modifier.weight(1f))
+                StatCard("Places", data.places.size.toString(), Icons.Default.Place, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Shortcut("Find friends", Icons.Default.PersonAdd, Modifier.weight(1f), onOpenFriends)
+                Shortcut("Explore places", Icons.Default.TempleBuddhist, Modifier.weight(1f), onOpenPlaces)
+                Shortcut("Calendar", Icons.Default.CalendarMonth, Modifier.weight(1f), onOpenCalendar)
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onCompose),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(2.dp)
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(42.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Edit, null, tint = Navy)
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Share something meaningful", color = Navy, fontWeight = FontWeight.SemiBold)
+                        Text("Write a post for the community", color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.AddCircle, null, tint = Gold, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+        item { SectionHeading("Community feed", "Latest public and friends posts") }
+        if (data.posts.isEmpty()) {
+            item {
+                EmptyCard(
+                    Icons.Default.Forum,
+                    "Your feed is waiting",
+                    "Be the first to share a thought, photo or learning with the Maitri community."
+                )
+            }
+        } else {
+            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post) }
+        }
+        item { Text("A community rooted in compassion", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+    Card(modifier, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, tint = Gold, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(value, color = Navy, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun Shortcut(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Card(modifier.clickable(onClick = onClick), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4EAD1))) {
+        Column(Modifier.padding(vertical = 13.dp, horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Navy, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(label, color = Navy, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, subtitle: String) {
+    Column {
+        Text(title, color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun PostCard(post: JSONObject) {
+    val author = post.optJSONObject("profiles")
+    val name = author?.optString("display_name").orEmpty().ifBlank {
+        author?.optString("username").orEmpty().ifBlank { "Maitri member" }
+    }
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Person, null, tint = Navy)
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(post.optString("created_at").take(10), color = Muted, fontSize = 10.sp)
+                }
+            }
+            val body = post.optString("body")
+            if (body.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(body, color = Color(0xFF26364A), fontSize = 14.sp)
+            }
+            if (!post.isNull("media_path") && post.optString("media_path").isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Photo attached", color = Blue, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.FavoriteBorder, null, tint = Muted, modifier = Modifier.size(17.dp))
+                Text("  Community post", color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsContent(requests: List<JSONObject>, userId: String) {
+    val incoming = requests.filter { it.optString("receiver_id") == userId && it.optString("status") == "pending" }
+    val outgoing = requests.filter { it.optString("sender_id") == userId && it.optString("status") == "pending" }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionHeading("Your connections", "Friend requests and community connections") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard("Incoming", incoming.size.toString(), Icons.Default.PersonAdd, Modifier.weight(1f))
+                StatCard("Sent", outgoing.size.toString(), Icons.Default.Send, Modifier.weight(1f))
+                StatCard("Accepted", requests.count { it.optString("status") == "accepted" }.toString(), Icons.Default.People, Modifier.weight(1f))
+            }
+        }
+        item { Text("Incoming requests", color = Navy, fontWeight = FontWeight.Bold) }
+        if (incoming.isEmpty()) item { EmptyCard(Icons.Default.PersonSearch, "No new requests", "When someone sends you a friend request, it will appear here.") }
+        items(incoming, key = { it.optString("id") }) { RequestCard(it, "Wants to connect with you") }
+        item { Text("Sent requests", color = Navy, fontWeight = FontWeight.Bold) }
+        if (outgoing.isEmpty()) item { EmptyCard(Icons.Default.Send, "No pending sent requests", "Friend requests you send will appear here.") }
+        items(outgoing, key = { it.optString("id") }) { RequestCard(it, "Request sent") }
+    }
+}
+
+@Composable
+private fun RequestCard(item: JSONObject, subtitle: String) {
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.AccountCircle, null, tint = Gold, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(subtitle, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Member ID: " + (item.optString("sender_id").take(8)), color = Muted, fontSize = 10.sp)
+            }
+            Text(item.optString("status"), color = Green, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun ChatsContent(conversations: List<JSONObject>) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionHeading("Private conversations", "Your chats stay between conversation members") }
+        if (conversations.isEmpty()) {
+            item { EmptyCard(Icons.Default.Forum, "No conversations yet", "When you connect with friends and start a conversation, it will appear here.") }
+        }
+        items(conversations, key = { it.optString("conversation_id") }) { row ->
+            val conversation = row.optJSONObject("conversations")
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AccountCircle, null, tint = Gold, modifier = Modifier.size(36.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(conversation?.optString("title").orEmpty().ifBlank { "Private chat" }, color = Navy, fontWeight = FontWeight.SemiBold)
+                        Text("Conversation", color = Muted, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacesContent(places: List<JSONObject>) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionHeading("Buddhist heritage", "Discover places connected with the Buddha and Buddhist history") }
+        if (places.isEmpty()) item { EmptyCard(Icons.Default.TempleBuddhist, "Places are being curated", "Published Buddhist heritage places will appear here.") }
+        items(places, key = { it.optString("id") }) { place ->
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(15.dp)) {
+                    Text(place.optString("name"), color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    val location = listOf(place.optString("city"), place.optString("state"), place.optString("country", "India"))
+                        .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                    if (location.isNotBlank()) Text(location, color = Gold.copy(red = .55f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    val description = place.optString("description").ifBlank { place.optString("history") }
+                    if (description.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(description, color = Muted, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (place.optDouble("latitude", 0.0) != 0.0 && place.optDouble("longitude", 0.0) != 0.0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Location coordinates available", color = Blue, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarContent(events: List<JSONObject>) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionHeading("Buddhist calendar", "Festivals, historical dates and community observances") }
+        if (events.isEmpty()) item { EmptyCard(Icons.Default.CalendarMonth, "Calendar is being prepared", "Verified calendar events will appear here. No Panchang or astrology data is used.") }
+        items(events, key = { it.optString("id") }) { event ->
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.Top) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Gold.copy(alpha = .18f)) {
+                        Text(event.optString("event_date"), modifier = Modifier.padding(9.dp), color = Navy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(event.optString("title_hi").ifBlank { event.optString("title") }, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        val english = event.optString("title")
+                        if (english.isNotBlank() && english != event.optString("title_hi")) Text(english, color = Muted, fontSize = 11.sp)
+                        val desc = event.optString("description")
+                        if (desc.isNotBlank()) {
+                            Spacer(Modifier.height(5.dp))
+                            Text(desc, color = Muted, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(event.optString("event_type").replaceFirstChar { it.uppercase() }, color = Green, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileContent(profile: JSONObject, session: AuthSession) {
+    Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(24.dp))
+        Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(94.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy, modifier = Modifier.size(54.dp)) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(profile.optString("display_name").ifBlank { session.email.substringBefore("@") }, color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("@${profile.optString("username")}", color = Muted, fontSize = 12.sp)
+        Text(session.email, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(20.dp))
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                ProfileRow("About", profile.optString("bio").ifBlank { "Add a short introduction about yourself." })
+                HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileRow("Language", when (profile.optString("preferred_language", "hi")) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
+                HorizontalDivider(color = Color(0xFFE9E2D4))
+                ProfileRow("Privacy", if (profile.optBoolean("is_private")) "Private profile" else "Public profile")
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Your Maitri profile is connected to your Google account.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun ProfileRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text(label, color = Muted, fontSize = 10.sp)
+        Text(value, color = Navy, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun EmptyState(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    detail: String,
+    action: String?,
+    onAction: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Gold, modifier = Modifier.size(46.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(title, color = Navy, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(detail, color = Muted, fontSize = 12.sp)
+            if (action != null) {
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = onAction) { Text(action) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String) {
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Gold, modifier = Modifier.size(38.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(title, color = Navy, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text(detail, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+private fun org.json.JSONArray.lengthSafe(): Int = length()
