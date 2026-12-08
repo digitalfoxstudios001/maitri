@@ -29,6 +29,7 @@ import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.auth.SecureSessionStore
 import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
 import `in`.digitalfoxstudio.maitri.ui.dashboard.MaitriDashboard
+import `in`.digitalfoxstudio.maitri.notifications.PushTokenRegistrar
 import kotlinx.coroutines.launch
 
 private val Midnight = Color(0xFF102B52)
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
             result.onSuccess {
                 sessionStore.save(it)
                 sessionState.value = it
+                runCatching { PushTokenRegistrar.register(this@MainActivity, it) }
             }
             googleCallback?.invoke(result)
             googleCallback = null
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionState.value = sessionStore.load()
+        sessionState.value?.let { saved -> lifecycleScope.launch { runCatching { PushTokenRegistrar.register(this@MainActivity, saved) } } }
         refreshSavedSessionIfNeeded()
         setContent {
             MaterialTheme(
