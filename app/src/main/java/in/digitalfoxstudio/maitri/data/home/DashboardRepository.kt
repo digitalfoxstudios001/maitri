@@ -46,11 +46,11 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             session.accessToken
         ).toObjectList()
         val places = getArray(
-            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls&is_published=eq.true&order=name.asc&limit=100",
+            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls,website_url&is_published=eq.true&order=name.asc&limit=100",
             session.accessToken
         ).toObjectList()
         val events = getArray(
-            "calendar_events?select=id,title,title_hi,title_pali,description,event_date,event_type,tradition_note,source_name&is_published=eq.true&order=event_date.asc&limit=100",
+            "calendar_events?select=id,title,title_hi,title_pali,description,description_hi,event_date,event_type,tradition_note,source_name,source_url&is_published=eq.true&order=event_date.asc&limit=100",
             session.accessToken
         ).toObjectList()
         hydrateAvatar(profile, session.accessToken)
