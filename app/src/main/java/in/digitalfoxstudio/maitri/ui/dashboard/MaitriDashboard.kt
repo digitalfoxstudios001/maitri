@@ -73,6 +73,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableIntStateOf(0) }
     var openConversation by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedProfile by remember { mutableStateOf<JSONObject?>(null) }
     var showComposer by remember { mutableStateOf(false) }
     var postText by remember { mutableStateOf("") }
     var postAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -159,7 +160,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
         }
     }
     LaunchedEffect(session.userId) { reload() }
-    BackHandler(enabled = selected == 2 && openConversation != null) { openConversation = null }
+    BackHandler(enabled = selectedProfile != null || (selected == 2 && openConversation != null)) { if (selectedProfile != null) selectedProfile = null else openConversation = null }
 
     if (updateDialog) {
         val info = updateInfo
@@ -335,9 +336,10 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             onCompose = { showComposer = true },
                             onOpenFriends = { selected = 1 },
                             onOpenPlaces = { selected = 3 },
-                            onOpenCalendar = { selected = 4 }
+                            onOpenCalendar = { selected = 4 },
+                            onOpenProfile = { selectedProfile = it }
                         )
-                        1 -> FriendsContent(data.friendRequests, session.userId)
+                        1 -> FriendsContent(data.friendRequests, session, repository) { selectedProfile = it }
                         2 -> {
                             val active = openConversation
                             if (active == null) ChatsContent(data.conversations) { openConversation = it }
@@ -351,6 +353,8 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
             }
         }
     }
+    selectedProfile?.let { PublicProfileDialog(it, session, repository) { selectedProfile = null } }
+
 }
 
 @Composable
@@ -398,7 +402,8 @@ private fun HomeContent(
     onCompose: () -> Unit,
     onOpenFriends: () -> Unit,
     onOpenPlaces: () -> Unit,
-    onOpenCalendar: () -> Unit
+    onOpenCalendar: () -> Unit,
+    onOpenProfile: (JSONObject) -> Unit
 ) {
     val displayName = data.profile.optString("display_name").ifBlank { session.email.substringBefore("@") }
     val accepted = data.friendRequests.count { it.optString("status") == "accepted" }
@@ -460,7 +465,7 @@ private fun HomeContent(
                 )
             }
         } else {
-            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post, session, data.profile, repository) }
+            items(data.posts, key = { it.optString("id") }) { post -> PostCard(post, session, data.profile, repository, onOpenProfile) }
         }
         item { Text("A community rooted in compassion", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
     }
@@ -498,7 +503,7 @@ private fun SectionHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSONObject, repository: DashboardRepository) {
+private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSONObject, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit) {
     val currentUserId = session.userId
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -539,7 +544,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp)) {
+                Surface(shape = CircleShape, color = Navy.copy(alpha = .1f), modifier = Modifier.size(38.dp).clickable { author?.let(onOpenProfile) }) {
                     if (avatar.isNotBlank()) {
                         AsyncImage(model = avatar, contentDescription = "Post author profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
@@ -549,7 +554,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Column {
+                Column(Modifier.clickable { author?.let(onOpenProfile) }) {
                     Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(
                         formatSocialTimestamp(post.optString("created_at"), clockNow),
@@ -675,40 +680,76 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
 }
 
 @Composable
-private fun FriendsContent(requests: List<JSONObject>, userId: String) {
-    val incoming = requests.filter { it.optString("receiver_id") == userId && it.optString("status") == "pending" }
-    val outgoing = requests.filter { it.optString("sender_id") == userId && it.optString("status") == "pending" }
+private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, repository: DashboardRepository, onOpenProfile: (JSONObject) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    val incoming = requests.filter { it.optString("receiver_id") == session.userId && it.optString("status") == "pending" }
+    val outgoing = requests.filter { it.optString("sender_id") == session.userId && it.optString("status") == "pending" }
+    val relations = requests.associateBy { if (it.optString("sender_id") == session.userId) it.optString("receiver_id") else it.optString("sender_id") }
+    fun search() { if (query.trim().removePrefix("@").length < 2) { results = emptyList(); return }; scope.launch { searching = true; error = null; runCatching { repository.searchProfiles(session, query) }.onSuccess { results = it }.onFailure { error = it.message }; searching = false } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionHeading("Your connections", "Friend requests and community connections") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("Incoming", incoming.size.toString(), Icons.Default.PersonAdd, Modifier.weight(1f))
-                StatCard("Sent", outgoing.size.toString(), Icons.Default.Send, Modifier.weight(1f))
-                StatCard("Accepted", requests.count { it.optString("status") == "accepted" }.toString(), Icons.Default.People, Modifier.weight(1f))
+        item { SectionHeading("Find friends", "Search members by name or @username") }
+        item { OutlinedTextField(query, { query = it; search() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search Maitri members") }, leadingIcon = { Icon(Icons.Default.Search, null) }); if (searching) LinearProgressIndicator(Modifier.fillMaxWidth()); error?.let { Text(it, color = Color.Red) } }
+        if (query.trim().length >= 2) {
+            if (!searching && results.isEmpty() && error == null) item { EmptyCard(Icons.Default.PersonSearch, "No members found", "Try another name or username.") }
+            items(results, key = { it.optString("id") }) { person ->
+                val id = person.optString("id"); val rel = relations[id]
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { onOpenProfile(person) }) { Text(person.optString("display_name"), color = Navy, fontWeight = FontWeight.Bold); Text("@" + person.optString("username"), color = Muted, fontSize = 11.sp) }
+                    when (rel?.optString("status")) {
+                        "accepted" -> Text("Friends", color = Green)
+                        "pending" -> Text(if (rel.optString("sender_id") == session.userId) "Requested" else "Respond", color = Muted)
+                        else -> Button(enabled = busy != id, onClick = { busy = id; scope.launch { runCatching { repository.sendFriendRequest(session, id) }.onSuccess { notice = "Friend request sent."; search() }.onFailure { notice = it.message }; busy = null } }) { Text("Add friend") }
+                    }
+                } }
             }
         }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StatCard("Incoming", incoming.size.toString(), Icons.Default.PersonAdd, Modifier.weight(1f)); StatCard("Sent", outgoing.size.toString(), Icons.Default.Send, Modifier.weight(1f)) } }
         item { Text("Incoming requests", color = Navy, fontWeight = FontWeight.Bold) }
-        if (incoming.isEmpty()) item { EmptyCard(Icons.Default.PersonSearch, "No new requests", "When someone sends you a friend request, it will appear here.") }
-        items(incoming, key = { it.optString("id") }) { RequestCard(it, "Wants to connect with you") }
+        if (incoming.isEmpty()) item { EmptyCard(Icons.Default.PersonSearch, "No new requests", "New friend requests appear here.") }
+        items(incoming, key = { it.optString("id") }) { req ->
+            val person = req.optJSONObject("sender") ?: JSONObject()
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { onOpenProfile(person) }) { Text(person.optString("display_name", "Maitri member"), color = Navy); Text("@" + person.optString("username"), color = Muted, fontSize = 10.sp) }
+                TextButton(enabled = busy != req.optString("id"), onClick = { busy = req.optString("id"); scope.launch { runCatching { repository.respondToFriendRequest(session, req.optString("id"), "accepted") }.onSuccess { notice = "Request accepted." }.onFailure { notice = it.message }; busy = null } }) { Text("Accept") }
+                TextButton(enabled = busy != req.optString("id"), onClick = { busy = req.optString("id"); scope.launch { runCatching { repository.respondToFriendRequest(session, req.optString("id"), "declined") }.onSuccess { notice = "Request declined." }.onFailure { notice = it.message }; busy = null } }) { Text("Decline") }
+            } }
+        }
         item { Text("Sent requests", color = Navy, fontWeight = FontWeight.Bold) }
-        if (outgoing.isEmpty()) item { EmptyCard(Icons.Default.Send, "No pending sent requests", "Friend requests you send will appear here.") }
-        items(outgoing, key = { it.optString("id") }) { RequestCard(it, "Request sent") }
+        if (outgoing.isEmpty()) item { EmptyCard(Icons.Default.Send, "No pending sent requests", "Requests you send appear here.") }
+        items(outgoing, key = { it.optString("id") }) { req ->
+            val person = req.optJSONObject("receiver") ?: JSONObject()
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable { onOpenProfile(person) }) { Text(person.optString("display_name", "Maitri member"), color = Navy); Text("@" + person.optString("username"), color = Muted, fontSize = 10.sp) }
+                TextButton(enabled = busy != req.optString("id"), onClick = { busy = req.optString("id"); scope.launch { runCatching { repository.respondToFriendRequest(session, req.optString("id"), "cancelled") }.onSuccess { notice = "Request cancelled." }.onFailure { notice = it.message }; busy = null } }) { Text("Cancel") }
+            } }
+        }
+        notice?.let { item { Text(it, color = Green, fontSize = 11.sp) } }
     }
 }
 
 @Composable
-private fun RequestCard(item: JSONObject, subtitle: String) {
-    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.AccountCircle, null, tint = Gold, modifier = Modifier.size(34.dp))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(subtitle, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Member ID: " + (item.optString("sender_id").take(8)), color = Muted, fontSize = 10.sp)
-            }
-            Text(item.optString("status"), color = Green, fontSize = 10.sp)
-        }
-    }
+private fun PublicProfileDialog(profile: JSONObject, session: AuthSession, repository: DashboardRepository, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = onClose, title = { Text("Member profile", color = Navy) },
+        text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val photo = profile.optString("avatar_url")
+            if (photo.isNotBlank()) AsyncImage(photo, "Profile picture", Modifier.size(84.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            else Icon(Icons.Default.AccountCircle, null, Modifier.size(84.dp), tint = Gold)
+            Text(profile.optString("display_name", "Maitri member"), color = Navy, fontWeight = FontWeight.Bold)
+            Text("@" + profile.optString("username"), color = Muted)
+            Text(profile.optString("bio"), color = Navy)
+            message?.let { Text(it, color = Green) }
+        } },
+        confirmButton = { TextButton(enabled = !busy, onClick = { busy = true; scope.launch { runCatching { repository.sendFriendRequest(session, profile.optString("id")) }.onSuccess { message = "Friend request sent." }.onFailure { message = it.message }; busy = false } }) { Text(if (busy) "Sending…" else "Add friend") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Close") } }, containerColor = Cream)
 }
 
 @Composable
