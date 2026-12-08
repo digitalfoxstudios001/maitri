@@ -75,6 +75,24 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
 
+    suspend fun loadFriendRequests(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
+        getArray(
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=100",
+            session.accessToken
+        ).toObjectList().onEach { row ->
+            row.optJSONObject("sender")?.let { hydrateAvatar(it, session.accessToken) }
+            row.optJSONObject("receiver")?.let { hydrateAvatar(it, session.accessToken) }
+        }
+    }
+
+    suspend fun loadDirectConversations(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
+        getArray("rpc/get_my_direct_chats", session.accessToken).toObjectList().onEach { row ->
+            val avatar = row.optString("peer_avatar_url")
+            if (avatar.startsWith("maitri-media:")) row.put("peer_avatar_display_url", signStorageObject(avatar.removePrefix("maitri-media:"), session.accessToken))
+            else row.put("peer_avatar_display_url", avatar)
+        }
+    }
+
     suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
