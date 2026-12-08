@@ -1,0 +1,47 @@
+{
+  "project": "Maitri",
+  "collection": "Buddhist heritage place photographs",
+  "note": "Photographs are genuine location photographs. Each image retains its source-page attribution and license. Verify source-page terms before redistributing altered versions.",
+  "photos": [
+    {
+      "place": "Ajanta Caves",
+      "file": "Ajanta Caves, Buddhist Cave, Aurangabad, Maharashtra, View.jpg",
+      "author": "Krishsa",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Ajanta_Caves,_Buddhist_Cave,_Aurangabad,_Maharashtra,_View.jpg",
+      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Ajanta_Caves%2C_Buddhist_Cave%2C_Aurangabad%2C_Maharashtra%2C_View.jpg/960px-Ajanta_Caves%2C_Buddhist_Cave%2C_Aurangabad%2C_Maharashtra%2C_View.jpg"
+    },
+    {
+      "place": "Buddhist Monuments at Sanchi",
+      "file": "Sanchi Stupa, Sanchi, Madhya Pradesh.jpg",
+      "author": "Suvro Banerjee",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Sanchi_Stupa,_Sanchi,_Madhya_Pradesh.jpg",
+      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Sanchi_Stupa%2C_Sanchi%2C_Madhya_Pradesh.jpg/1280px-Sanchi_Stupa%2C_Sanchi%2C_Madhya_Pradesh.jpg"
+    },
+    {
+      "place": "Dhamek Stupa and Ancient Sarnath",
+      "file": "Dhamek Stupa at Sarnath UP.jpg",
+      "author": "Joygopal008",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Dhamek_Stupa_at_Sarnath_UP.jpg",
+      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bb/Dhamek_Stupa_at_Sarnath_UP.jpg/1280px-Dhamek_Stupa_at_Sarnath_UP.jpg"
+    },
+    {
+      "place": "Mahabodhi Temple Complex",
+      "file": "Mahabodhi Temple, Bodh Gaya.jpg",
+      "author": "Wikirapra",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Mahabodhi_Temple,_Bodh_Gaya.jpg",
+      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0e/Mahabodhi_Temple%2C_Bodh_Gaya.jpg/1280px-Mahabodhi_Temple%2C_Bodh_Gaya.jpg"
+    },
+    {
+      "place": "Amaravati Mahachaitya",
+      "file": "Amaravathi mahachaitya.jpg",
+      "author": "Wikimedia Commons contributor (credit details on source page)",
+      "license": "See source page",
+      "source": "https://commons.wikimedia.org/wiki/Category:Stupa_of_Amaravati",
+      "image": "https://commons.wikimedia.org/wiki/Special:FilePath/Amaravathi_mahachaitya.jpg?width=1280"
+    }
+  ]
+}
