@@ -546,7 +546,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     } else if (url.isNotBlank()) {
                         val context = LocalContext.current
                         TextButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setType(mime))
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime))
                         }) {
                             Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null)
                             Text(attachment.optString("file_name").ifBlank { "Open attachment" })
