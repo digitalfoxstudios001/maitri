@@ -36,6 +36,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -667,6 +671,10 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val comments = post.optJSONArray("comments")
     var commentCount by remember(post.optString("id")) { mutableIntStateOf(comments?.length() ?: 0) }
     var showComments by remember { mutableStateOf(false) }
+    var fullScreenImage by remember { mutableStateOf<String?>(null) }
+    var imageScale by remember { mutableFloatStateOf(1f) }
+    var imageOffsetX by remember { mutableFloatStateOf(0f) }
+    var imageOffsetY by remember { mutableFloatStateOf(0f) }
     var commentText by remember { mutableStateOf("") }
     var commentBusy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -711,7 +719,21 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                         val attachment = attachments.optJSONObject(index) ?: continue
                         val mime = attachment.optString("mime_type")
                         val url = attachment.optString("signed_url")
-                        if (mime.startsWith("image/") && url.isNotBlank()) AsyncImage(model = url, contentDescription = attachment.optString("file_name"), modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                        if (mime.startsWith("image/") && url.isNotBlank()) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = attachment.optString("file_name"),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        fullScreenImage = url
+                                        imageScale = 1f
+                                        imageOffsetX = 0f
+                                        imageOffsetY = 0f
+                                    },
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                         else if (url.isNotBlank()) TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), mime)) }) { Icon(if (mime.startsWith("video/")) Icons.Default.PlayCircle else Icons.Default.AttachFile, null); Text(attachment.optString("file_name").ifBlank { "Open attachment" }) }
                     }
                 }
@@ -747,6 +769,55 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                 }) { Icon(Icons.Default.Share, null, tint = Muted, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Share", color = Muted, fontSize = 11.sp) }
             }
             actionError?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) }
+        }
+    }
+    fullScreenImage?.let { imageUrl ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { fullScreenImage = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black)
+            ) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "Full-screen post image. Pinch to zoom.",
+                    modifier = Modifier.fillMaxSize()
+                        .pointerInput(imageUrl) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                imageScale = (imageScale * zoom).coerceIn(1f, 5f)
+                                imageOffsetX += pan.x
+                                imageOffsetY += pan.y
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = imageScale
+                            scaleY = imageScale
+                            translationX = imageOffsetX
+                            translationY = imageOffsetY
+                        },
+                    contentScale = ContentScale.Fit
+                )
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).size(44.dp)
+                        .clickable { fullScreenImage = null },
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = .62f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Close, contentDescription = "Close full-screen image", tint = Color.White)
+                    }
+                }
+                Text(
+                    "Pinch to zoom · Tap × to close",
+                    color = Color.White.copy(alpha = .8f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)
+                )
+            }
         }
     }
     if (showComments) {
