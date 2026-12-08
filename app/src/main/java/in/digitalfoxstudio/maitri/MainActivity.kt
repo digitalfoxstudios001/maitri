@@ -33,11 +33,11 @@ import `in`.digitalfoxstudio.maitri.notifications.PushTokenRegistrar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-private val Midnight = Color(0xFF102B52)
-private val DeepBlue = Color(0xFF173D6B)
-private val Gold = Color(0xFFD6AD55)
-private val Cream = Color(0xFFFFF9EC)
-private val Ink = Color(0xFF172B45)
+private val Midnight = Color(0xFF4923B8)
+private val DeepBlue = Color(0xFF7929D2)
+private val Gold = Color(0xFFF06AAE)
+private val Cream = Color(0xFFF8F5FF)
+private val Ink = Color(0xFF2D2148)
 
 class MainActivity : ComponentActivity() {
     private val auth by lazy { AuthRepository(this) }
