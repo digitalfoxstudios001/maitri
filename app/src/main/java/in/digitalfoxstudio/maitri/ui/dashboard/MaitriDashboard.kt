@@ -589,7 +589,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                                 val next = if (old == option.second) "" else option.second
                                 selectedReaction = next
                                 reactionCount = (reactionCount + if (old.isBlank() && next.isNotBlank()) 1 else if (old.isNotBlank() && next.isBlank()) -1 else 0).coerceAtLeast(0)
-                                scope.launch { runCatching { repository.setReaction(session, post.optString("id"), next.ifBlank { null }) }.onFailure { selectedReaction = old; actionError = it.message ?: "Could not save reaction." } }
+                                scope.launch { runCatching { repository.setReaction(session, post.optString("id"), if (next.isBlank()) null else next) }.onFailure { selectedReaction = old; actionError = it.message ?: "Could not save reaction." } }
                             })
                         }
                     }
