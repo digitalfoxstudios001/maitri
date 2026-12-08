@@ -799,7 +799,7 @@ private fun PlacesContent(places: List<JSONObject>) {
     val context = LocalContext.current
     var currentLocation by remember { mutableStateOf<Location?>(null) }
     var locationMessage by remember { mutableStateOf("Allow location access to sort Buddhist places nearest to you.") }
-    var locationRequested by remember { mutableStateOf(false) }
+    var selectedPlace by remember { mutableStateOf<JSONObject?>(null) }
 
     fun readLastLocation() {
         val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -824,20 +824,13 @@ private fun PlacesContent(places: List<JSONObject>) {
                     if (fresh != null) {
                         currentLocation = fresh
                         locationMessage = "Nearby places are sorted by your location. Your coordinates are not saved to your profile."
-                    } else {
-                        locationMessage = "No recent location is available. Turn on device location and try again."
-                    }
+                    } else locationMessage = "No recent location is available. Turn on device location and try again."
                 }
-            }.onFailure {
-                locationMessage = "Could not get your location. You can still browse all places."
-            }
+            }.onFailure { locationMessage = "Could not get your location. You can still browse all places." }
         }
     }
 
-    val locationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        locationRequested = true
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) readLastLocation()
         else locationMessage = "Location permission was declined. You can still browse all places."
     }
@@ -860,21 +853,81 @@ private fun PlacesContent(places: List<JSONObject>) {
         if (fine || coarse) readLastLocation()
     }
 
+    BackHandler(enabled = selectedPlace != null) { selectedPlace = null }
+
+    val active = selectedPlace
+    if (active != null) {
+        val images = placeImageUrls(active)
+        val lat = active.optDouble("latitude", Double.NaN)
+        val lon = active.optDouble("longitude", Double.NaN)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Box(Modifier.fillMaxWidth().height(245.dp).background(Color(0xFFE8E0D2))) {
+                    if (images.isNotEmpty()) {
+                        AsyncImage(model = images.first(), contentDescription = active.optString("name"), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.TempleBuddhist, null, tint = Gold, modifier = Modifier.size(76.dp))
+                        }
+                    }
+                    IconButton(onClick = { selectedPlace = null }, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).background(Color.Black.copy(alpha = .45f), CircleShape)) {
+                        Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
+                    }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(active.optString("name"), color = Navy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    val address = listOf(active.optString("address"), active.optString("city"), active.optString("state"), active.optString("country", "India"))
+                        .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                    if (address.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.LocationOn, null, tint = Gold, modifier = Modifier.size(18.dp))
+                        Text(address, color = Muted, fontSize = 13.sp)
+                    }
+                    val description = active.optString("description")
+                    if (description.isNotBlank()) {
+                        Text("About this place", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(description, color = Muted, fontSize = 14.sp)
+                    }
+                    val history = active.optString("history")
+                    if (history.isNotBlank()) {
+                        Text("History and heritage", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(history, color = Muted, fontSize = 14.sp)
+                    }
+                    if (images.size > 1) {
+                        Text("Photos", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        images.drop(1).forEach { url ->
+                            AsyncImage(model = url, contentDescription = active.optString("name"), modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                        }
+                    }
+                    val website = active.optString("website_url")
+                    if (website.startsWith("https://")) OutlinedButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(website))) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Official website / reference")
+                    }
+                    if (!lat.isNaN() && !lon.isNaN()) Button(onClick = {
+                        val map = Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(active.optString("name"))})")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, map))
+                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Navy)) {
+                        Icon(Icons.Default.Directions, null); Spacer(Modifier.width(8.dp)); Text("Get directions")
+                    }
+                }
+            }
+        }
+        return
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SectionHeading("Buddhist heritage", "Explore pilgrimage sites, monasteries, stupas and ancient learning centres across India") }
         item {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MyLocation, null, tint = Gold)
-                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Default.MyLocation, null, tint = Gold); Spacer(Modifier.width(8.dp))
                         Text("Nearby places first", color = Navy, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(locationMessage, color = Muted, fontSize = 11.sp)
-                    TextButton(onClick = {
-                        locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-                    }) {
+                    TextButton(onClick = { locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) {
                         Text(if (currentLocation == null) "Use my location" else "Refresh nearby places")
                     }
                 }
@@ -889,44 +942,45 @@ private fun PlacesContent(places: List<JSONObject>) {
                 Location.distanceBetween(currentLocation!!.latitude, currentLocation!!.longitude, lat, lon, result)
                 if (result[0] < 1000) "${result[0].toInt()} m away" else String.format(Locale.getDefault(), "%.1f km away", result[0] / 1000f)
             } else null
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.padding(15.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(place.optString("name"), color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        if (distance != null) Surface(shape = RoundedCornerShape(10.dp), color = Gold.copy(alpha = .18f)) {
-                            Text(distance, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Navy, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
+            val image = placeImageUrls(place).firstOrNull()
+            Card(modifier = Modifier.fillMaxWidth().clickable { selectedPlace = place }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column {
+                    if (image != null) AsyncImage(model = image, contentDescription = place.optString("name"), modifier = Modifier.fillMaxWidth().height(165.dp), contentScale = ContentScale.Crop)
+                    else Box(Modifier.fillMaxWidth().height(120.dp).background(Color(0xFFE8E0D2)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.TempleBuddhist, null, tint = Gold, modifier = Modifier.size(48.dp))
                     }
-                    val location = listOf(place.optString("city"), place.optString("state"), place.optString("country", "India"))
-                        .filter { it.isNotBlank() }.distinct().joinToString(", ")
-                    if (location.isNotBlank()) Text(location, color = Gold.copy(red = .55f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    val description = place.optString("description").ifBlank { place.optString("history") }
-                    if (description.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(description, color = Muted, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                    }
-                    val sourceUrl = place.optString("website_url")
-                    if (sourceUrl.startsWith("https://")) {
-                        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))) }) {
-                            Icon(Icons.Default.OpenInNew, null)
-                            Spacer(Modifier.width(5.dp))
-                            Text("Read heritage reference")
+                    Column(Modifier.padding(15.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(place.optString("name"), color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            if (distance != null) Surface(shape = RoundedCornerShape(10.dp), color = Gold.copy(alpha = .18f)) {
+                                Text(distance, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Navy, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                    }
-                    if (!lat.isNaN() && !lon.isNaN()) {
-                        TextButton(onClick = {
-                            val map = Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(place.optString("name"))})")
-                            context.startActivity(Intent(Intent.ACTION_VIEW, map))
-                        }) {
-                            Icon(Icons.Default.Directions, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Directions")
-                        }
+                        val location = listOf(place.optString("city"), place.optString("state"), place.optString("country", "India"))
+                            .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                        if (location.isNotBlank()) Text(location, color = Gold.copy(red = .55f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        val description = place.optString("description").ifBlank { place.optString("history") }
+                        if (description.isNotBlank()) Text(description, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        Text("View place details  →", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
         }
     }
+}
+
+private fun placeImageUrls(place: JSONObject): List<String> {
+    val value = place.opt("image_urls")
+    val urls = when (value) {
+        is org.json.JSONArray -> (0 until value.length()).mapNotNull { value.optString(it).takeIf { url -> url.startsWith("https://") } }
+        is String -> {
+            val parsed = runCatching { org.json.JSONArray(value) }.getOrNull()
+            if (parsed != null) (0 until parsed.length()).mapNotNull { parsed.optString(it).takeIf { url -> url.startsWith("https://") } }
+            else value.split(",").map { it.trim() }.filter { it.startsWith("https://") }
+        }
+        else -> emptyList()
+    }
+    return urls.distinct()
 }
 
 @Composable
