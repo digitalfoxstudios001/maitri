@@ -34,7 +34,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
         val profile = ensureProfile(session)
         val posts = getArray(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size)&order=created_at.desc&limit=30",
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id)&order=created_at.desc&limit=30",
             session.accessToken
         ).toObjectList()
         val requests = getArray(
@@ -157,6 +157,23 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         request("posts", session.accessToken, "POST", payload.toString(), "return=minimal")
     }
 
+
+
+    suspend fun toggleLike(session: AuthSession, postId: String, liked: Boolean) = withContext(Dispatchers.IO) {
+        if (liked) {
+            request("post_likes?post_id=eq.$postId&user_id=eq.${session.userId}", session.accessToken, "DELETE")
+        } else {
+            val row = JSONObject().put("post_id", postId).put("user_id", session.userId)
+            request("post_likes", session.accessToken, "POST", row.toString(), "return=minimal")
+        }
+    }
+
+    suspend fun addComment(session: AuthSession, postId: String, body: String) = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        if (clean.isBlank()) throw IOException("Write a comment first.")
+        val row = JSONObject().put("post_id", postId).put("author_id", session.userId).put("body", clean)
+        request("post_comments", session.accessToken, "POST", row.toString(), "return=minimal")
+    }
 
     suspend fun createPostWithAttachments(
         session: AuthSession,
@@ -339,6 +356,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         when (method) {
             "POST" -> builder.post((body ?: "{}").toRequestBody(jsonType))
             "PATCH" -> builder.patch((body ?: "{}").toRequestBody(jsonType))
+            "DELETE" -> builder.delete()
             else -> builder.get()
         }
         client.newCall(builder.build()).execute().use { response ->
