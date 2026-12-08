@@ -6,6 +6,12 @@ import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import android.provider.Settings
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import java.text.SimpleDateFormat
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -534,24 +540,109 @@ private fun ChatsContent(conversations: List<JSONObject>) {
 
 @Composable
 private fun PlacesContent(places: List<JSONObject>) {
+    val context = LocalContext.current
+    var currentLocation by remember { mutableStateOf<Location?>(null) }
+    var locationMessage by remember { mutableStateOf("Allow location access to sort Buddhist places nearest to you.") }
+    var locationRequested by remember { mutableStateOf(false) }
+
+    fun readLastLocation() {
+        val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            locationMessage = "Location permission is not enabled. You can still browse all places."
+            return
+        }
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val last = runCatching {
+            manager.getProviders(true).mapNotNull { provider ->
+                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            }.maxByOrNull { it.time }
+        }.getOrNull()
+        currentLocation = last
+        locationMessage = if (last != null) "Nearby places are sorted by distance from your current location."
+            else "Location is allowed, but your device has no recent location yet. Turn on device location and try again."
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        locationRequested = true
+        if (result.values.any { it }) readLastLocation()
+        else locationMessage = "Location permission was declined. You can still browse all places."
+    }
+
+    val ordered = remember(places, currentLocation) {
+        if (currentLocation == null) places else places.sortedBy { place ->
+            val lat = place.optDouble("latitude", Double.NaN)
+            val lon = place.optDouble("longitude", Double.NaN)
+            if (lat.isNaN() || lon.isNaN()) Double.MAX_VALUE else {
+                val result = FloatArray(1)
+                Location.distanceBetween(currentLocation!!.latitude, currentLocation!!.longitude, lat, lon, result)
+                result[0].toDouble()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine || coarse) readLastLocation()
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionHeading("Buddhist heritage", "Discover places connected with the Buddha and Buddhist history") }
-        if (places.isEmpty()) item { EmptyCard(Icons.Default.TempleBuddhist, "Places are being curated", "Published Buddhist heritage places will appear here.") }
-        items(places, key = { it.optString("id") }) { place ->
+        item { SectionHeading("Buddhist heritage", "Explore pilgrimage sites, monasteries, stupas and ancient learning centres across India") }
+        item {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.MyLocation, null, tint = Gold)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Nearby places first", color = Navy, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(locationMessage, color = Muted, fontSize = 11.sp)
+                    TextButton(onClick = {
+                        locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                    }) {
+                        Text(if (currentLocation == null) "Use my location" else "Refresh nearby places")
+                    }
+                }
+            }
+        }
+        if (ordered.isEmpty()) item { EmptyCard(Icons.Default.TempleBuddhist, "Places are being curated", "Published Buddhist heritage places will appear here.") }
+        items(ordered, key = { it.optString("id") }) { place ->
+            val lat = place.optDouble("latitude", Double.NaN)
+            val lon = place.optDouble("longitude", Double.NaN)
+            val distance = if (currentLocation != null && !lat.isNaN() && !lon.isNaN()) {
+                val result = FloatArray(1)
+                Location.distanceBetween(currentLocation!!.latitude, currentLocation!!.longitude, lat, lon, result)
+                if (result[0] < 1000) "${result[0].toInt()} m away" else String.format(Locale.getDefault(), "%.1f km away", result[0] / 1000f)
+            } else null
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(15.dp)) {
-                    Text(place.optString("name"), color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(place.optString("name"), color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (distance != null) Surface(shape = RoundedCornerShape(10.dp), color = Gold.copy(alpha = .18f)) {
+                            Text(distance, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Navy, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     val location = listOf(place.optString("city"), place.optString("state"), place.optString("country", "India"))
                         .filter { it.isNotBlank() }.distinct().joinToString(", ")
                     if (location.isNotBlank()) Text(location, color = Gold.copy(red = .55f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     val description = place.optString("description").ifBlank { place.optString("history") }
                     if (description.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(description, color = Muted, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Text(description, color = Muted, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     }
-                    if (place.optDouble("latitude", 0.0) != 0.0 && place.optDouble("longitude", 0.0) != 0.0) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("Location coordinates available", color = Blue, fontSize = 10.sp)
+                    if (!lat.isNaN() && !lon.isNaN()) {
+                        TextButton(onClick = {
+                            val map = Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(place.optString("name"))})")
+                            context.startActivity(Intent(Intent.ACTION_VIEW, map))
+                        }) {
+                            Icon(Icons.Default.Directions, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Directions")
+                        }
                     }
                 }
             }
@@ -561,26 +652,40 @@ private fun PlacesContent(places: List<JSONObject>) {
 
 @Composable
 private fun CalendarContent(events: List<JSONObject>) {
+    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.ENGLISH) }
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
+    val grouped = remember(events) { events.groupBy { it.optString("event_date").take(7) }.toSortedMap() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionHeading("Buddhist calendar", "Festivals, historical dates and community observances") }
-        if (events.isEmpty()) item { EmptyCard(Icons.Default.CalendarMonth, "Calendar is being prepared", "Verified calendar events will appear here. No Panchang or astrology data is used.") }
-        items(events, key = { it.optString("id") }) { event ->
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.Top) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = Gold.copy(alpha = .18f)) {
-                        Text(event.optString("event_date"), modifier = Modifier.padding(9.dp), color = Navy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(event.optString("title_hi").ifBlank { event.optString("title") }, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        val english = event.optString("title")
-                        if (english.isNotBlank() && english != event.optString("title_hi")) Text(english, color = Muted, fontSize = 11.sp)
-                        val desc = event.optString("description")
-                        if (desc.isNotBlank()) {
-                            Spacer(Modifier.height(5.dp))
-                            Text(desc, color = Muted, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        item {
+            SectionHeading("Buddhist calendar • 2027", "Gregorian dates with Buddhist festivals, history and social-cultural observances. No Panchang or astrology.")
+        }
+        if (events.isEmpty()) item { EmptyCard(Icons.Default.CalendarMonth, "Calendar is being prepared", "Verified calendar events will appear here.") }
+        grouped.forEach { (month, monthEvents) ->
+            item(key = "month-$month") {
+                val parsed = runCatching { SimpleDateFormat("yyyy-MM", Locale.US).parse(month) }.getOrNull()
+                Text(parsed?.let { monthFormat.format(it) } ?: month, color = Navy, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(monthEvents, key = { it.optString("id") }) { event ->
+                val date = runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(event.optString("event_date")) }.getOrNull()
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.Top) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = Gold.copy(alpha = .18f)) {
+                            Text(date?.let { dateFormat.format(it) } ?: event.optString("event_date"), modifier = Modifier.padding(9.dp), color = Navy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        Text(event.optString("event_type").replaceFirstChar { it.uppercase() }, color = Green, fontSize = 10.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(event.optString("title_hi").ifBlank { event.optString("title") }, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            val english = event.optString("title")
+                            if (english.isNotBlank() && english != event.optString("title_hi")) Text(english, color = Muted, fontSize = 11.sp)
+                            val pali = event.optString("title_pali")
+                            if (pali.isNotBlank()) Text(pali, color = Gold.copy(red = .55f), fontSize = 11.sp)
+                            val desc = event.optString("description_hi").ifBlank { event.optString("description") }
+                            if (desc.isNotBlank()) {
+                                Spacer(Modifier.height(5.dp))
+                                Text(desc, color = Muted, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(event.optString("event_type").replaceFirstChar { it.uppercase() }, color = Green, fontSize = 10.sp)
+                        }
                     }
                 }
             }
