@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "562451332283",
+    "project_id": "maitri-app-517102",
+    "storage_bucket": "maitri-app-517102.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:562451332283:android:bedc1cd11b1f1a0e2dbd9e",
+        "android_client_info": {
+          "package_name": "in.digitalfoxstudio.maitri"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "562451332283-nd2531nd60n6n0dvoig3mnkb985241me.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAkclbsC8BYa7nPdIvRlfOaDt0j8YryBJQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "562451332283-nd2531nd60n6n0dvoig3mnkb985241me.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
