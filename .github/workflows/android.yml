@@ -25,10 +25,6 @@ jobs:
         name: Set up Gradle
         with:
           gradle-version: '8.9'
-      - name: Export Google OAuth client ID
-        env:
-          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: echo "GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK artifact
