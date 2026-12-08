@@ -817,6 +817,14 @@ private fun PlacesContent(places: List<JSONObject>) {
                         Spacer(Modifier.height(6.dp))
                         Text(description, color = Muted, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     }
+                    val sourceUrl = place.optString("website_url")
+                    if (sourceUrl.startsWith("https://")) {
+                        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))) }) {
+                            Icon(Icons.Default.OpenInNew, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Read heritage reference")
+                        }
+                    }
                     if (!lat.isNaN() && !lon.isNaN()) {
                         TextButton(onClick = {
                             val map = Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(place.optString("name"))})")
@@ -868,6 +876,14 @@ private fun CalendarContent(events: List<JSONObject>) {
                                 Text(desc, color = Muted, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             }
                             Text(event.optString("event_type").replaceFirstChar { it.uppercase() }, color = Green, fontSize = 10.sp)
+                            val sourceUrl = event.optString("source_url")
+                            if (sourceUrl.startsWith("https://")) {
+                                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))) }) {
+                                    Icon(Icons.Default.OpenInNew, null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Date source", fontSize = 10.sp)
+                                }
+                            }
                         }
                     }
                 }
