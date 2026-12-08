@@ -25,6 +25,8 @@ class SecureSessionStore(context: Context) {
             .put("refresh_token", session.refreshToken)
             .put("email", session.email)
             .put("user_id", session.userId)
+            .put("full_name", session.fullName)
+            .put("google_photo_url", session.googlePhotoUrl)
             .toString()
             .toByteArray(Charsets.UTF_8)
 
@@ -53,7 +55,9 @@ class SecureSessionStore(context: Context) {
                 accessToken = json.getString("access_token"),
                 refreshToken = json.getString("refresh_token"),
                 email = json.optString("email"),
-                userId = json.getString("user_id")
+                userId = json.getString("user_id"),
+                fullName = json.optString("full_name"),
+                googlePhotoUrl = json.optString("google_photo_url")
             )
         }.getOrNull()
     }
