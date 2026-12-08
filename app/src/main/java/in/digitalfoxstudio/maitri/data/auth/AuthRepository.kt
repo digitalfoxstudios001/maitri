@@ -1,6 +1,6 @@
-package in.digitalfoxstudio.maitri.data.auth
+package `in`.digitalfoxstudio.maitri.data.auth
 
-import in.digitalfoxstudio.maitri.BuildConfig
+import `in`.digitalfoxstudio.maitri.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
