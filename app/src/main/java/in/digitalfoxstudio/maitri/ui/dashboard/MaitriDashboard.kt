@@ -1151,6 +1151,18 @@ private fun PublicProfileDialog(profile: JSONObject, session: AuthSession, repos
             Text(profile.optString("display_name", "Maitri member"), color = Navy, fontWeight = FontWeight.Bold)
             Text("@" + profile.optString("username"), color = Muted)
             Text(profile.optString("bio"), color = Navy)
+            listOf(
+                "Date of birth" to profile.optString("date_of_birth"),
+                "Anniversary" to profile.optString("anniversary_date"),
+                "Relationship" to (profile.optString("relationship_status") + if (profile.optString("partner_name").isNotBlank()) " · " + profile.optString("partner_name") else ""),
+                "Hometown" to profile.optString("hometown"),
+                "Current city" to profile.optString("current_city"),
+                "Education" to profile.optString("education"),
+                "Work" to profile.optString("work"),
+                "Interests" to profile.optString("interests")
+            ).filter { it.second.isNotBlank() && it.second != "null" }.forEach { (label, value) ->
+                Text("$label: $value", color = Muted, fontSize = 11.sp)
+            }
             message?.let { Text(it, color = Green) }
         } },
         confirmButton = {
@@ -1336,8 +1348,14 @@ private fun ProfileContent(
     var education by remember(profile.optString("education")) { mutableStateOf(profile.optString("education")) }
     var work by remember(profile.optString("work")) { mutableStateOf(profile.optString("work")) }
     var interests by remember(profile.optString("interests")) { mutableStateOf(profile.optString("interests")) }
+    var galleryImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var galleryPreview by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(session.userId, posts.size) {
+        runCatching { repository.loadMyGallery(session) }
+            .onSuccess { rows -> galleryImages = rows.mapNotNull { it.optString("signed_url").takeIf(String::isNotBlank) } }
+    }
 
     val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -1389,7 +1407,7 @@ private fun ProfileContent(
             onDismissRequest = { if (!saving) showSettings = false },
             title = { Text("Profile settings", color = Navy, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = bio, onValueChange = { bio = it.take(500) },
                         label = { Text("About you") }, placeholder = { Text("Write a short introduction") },
@@ -1495,14 +1513,6 @@ private fun ProfileContent(
                 ProfileRow("Language", when (language) { "en" -> "English"; "pi" -> "Pāli"; else -> "हिन्दी" })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
                 ProfileRow("Privacy", if (privateProfile) "Private profile" else "Public profile")
-            }
-        }
-        val galleryImages = posts.filter { it.optString("author_id") == session.userId }.flatMap { post ->
-            val attachments = post.optJSONArray("attachments")
-            (0 until (attachments?.length() ?: 0)).mapNotNull { index ->
-                val item = attachments?.optJSONObject(index) ?: return@mapNotNull null
-                val url = item.optString("signed_url")
-                if (item.optString("mime_type").startsWith("image/") && url.isNotBlank()) url else null
             }
         }
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
