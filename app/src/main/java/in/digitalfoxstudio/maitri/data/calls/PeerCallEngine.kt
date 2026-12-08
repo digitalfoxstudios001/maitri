@@ -3,6 +3,7 @@ package `in`.digitalfoxstudio.maitri.data.calls
 import android.content.Context
 import android.media.AudioManager
 import org.webrtc.Camera2Enumerator
+import org.webrtc.Camera1Enumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
@@ -48,10 +49,7 @@ class PeerCallEngine(
     val localVideoTrack: VideoTrack?
 
     init {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
-                .createInitializationOptions()
-        )
+        initializeWebRtc(context.applicationContext)
         factory = PeerConnectionFactory.builder()
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
@@ -68,11 +66,15 @@ class PeerCallEngine(
     }
 
     private fun createCameraTrack(): VideoTrack? {
-        val enumerator = Camera2Enumerator(context)
-        val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
-            ?: enumerator.deviceNames.firstOrNull()
-            ?: return null
-        val videoCapturer = enumerator.createCapturer(cameraName, null) ?: return null
+        val camera2 = Camera2Enumerator(context)
+        val camera2Name = camera2.deviceNames.firstOrNull { camera2.isFrontFacing(it) }
+            ?: camera2.deviceNames.firstOrNull()
+        val videoCapturer = if (camera2Name != null) camera2.createCapturer(camera2Name, null)
+        else {
+            val camera1 = Camera1Enumerator(true)
+            val name = camera1.deviceNames.firstOrNull { camera1.isFrontFacing(it) } ?: camera1.deviceNames.firstOrNull()
+            name?.let { camera1.createCapturer(it, null) }
+        } ?: return null
         capturer = videoCapturer
         val helper = SurfaceTextureHelper.create("MaitriVideoCapture", eglBase.eglBaseContext)
         textureHelper = helper
@@ -194,5 +196,20 @@ class PeerCallEngine(
         runCatching { eglBase.release() }
         audioManager.mode = AudioManager.MODE_NORMAL
         audioManager.isSpeakerphoneOn = false
+    }
+    companion object {
+        @Volatile private var webRtcInitialized = false
+        private fun initializeWebRtc(context: Context) {
+            if (webRtcInitialized) return
+            synchronized(PeerCallEngine::class.java) {
+                if (!webRtcInitialized) {
+                    PeerConnectionFactory.initialize(
+                        PeerConnectionFactory.InitializationOptions.builder(context)
+                            .createInitializationOptions()
+                    )
+                    webRtcInitialized = true
+                }
+            }
+        }
     }
 }
