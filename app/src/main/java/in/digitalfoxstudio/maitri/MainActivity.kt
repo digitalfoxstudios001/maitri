@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionState.value = sessionStore.load()
+        val savedSession = sessionState.value
+        if (savedSession != null) {
+            lifecycleScope.launch {
+                runCatching { auth.refreshSession(savedSession) }
+                    .onSuccess { sessionStore.save(it); sessionState.value = it }
+            }
+        }
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -83,7 +90,8 @@ class MainActivity : ComponentActivity() {
                 if (session != null) {
                     MaitriDashboard(
                         session = session,
-                        repository = remember { DashboardRepository() }
+                        repository = remember { DashboardRepository() },
+                        onLogout = { sessionStore.clear(); sessionState.value = null }
                     )
                 } else {
                     MaitriGoogleLogin(
