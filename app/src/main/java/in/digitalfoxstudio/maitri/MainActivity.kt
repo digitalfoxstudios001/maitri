@@ -91,7 +91,14 @@ class MainActivity : ComponentActivity() {
                     MaitriDashboard(
                         session = session,
                         repository = remember { DashboardRepository() },
-                        onLogout = { sessionStore.clear(); sessionState.value = null }
+                        onLogout = {
+                            val current = sessionState.value
+                            lifecycleScope.launch {
+                                if (current != null) runCatching { auth.signOut(current) }
+                                sessionStore.clear()
+                                sessionState.value = null
+                            }
+                        }
                     )
                 } else {
                     MaitriGoogleLogin(
