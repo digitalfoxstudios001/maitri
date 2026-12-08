@@ -6,7 +6,6 @@ plugins {
 
 val supabaseUrl = "https://jzvatswcilqywrkmwsro.supabase.co"
 val supabasePublishableKey = "sb_publishable_eN8mKDzPLVymcYHlrk93aA_0cJlDJaC"
-val googleWebClientId = providers.environmentVariable("GOOGLE_WEB_CLIENT_ID").orElse("").get()
 
 android {
     namespace = "in.digitalfoxstudio.maitri"
@@ -16,11 +15,10 @@ android {
         applicationId = "in.digitalfoxstudio.maitri"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
-        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        versionCode = 2
+        versionName = "0.2.0"
+        buildConfigField("String", "SUPABASE_URL", "\\"$supabaseUrl\\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\\"$supabasePublishableKey\\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -39,9 +37,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.credentials:credentials:1.5.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
