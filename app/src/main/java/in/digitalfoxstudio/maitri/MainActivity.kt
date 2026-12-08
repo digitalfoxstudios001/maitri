@@ -42,6 +42,23 @@ class MainActivity : ComponentActivity() {
     private val sessionStore by lazy { SecureSessionStore(this) }
     private val sessionState = mutableStateOf<AuthSession?>(null)
     private var googleCallback: ((Result<AuthSession>) -> Unit)? = null
+    private var sessionRefreshInFlight = false
+
+    private fun refreshSavedSessionIfNeeded() {
+        val saved = sessionState.value ?: return
+        if (sessionRefreshInFlight) return
+        sessionRefreshInFlight = true
+        lifecycleScope.launch {
+            runCatching { auth.refreshIfNeeded(saved) }
+                .onSuccess { sessionStore.save(it); sessionState.value = it }
+            sessionRefreshInFlight = false
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSavedSessionIfNeeded()
+    }
 
     private fun handleGoogleCallback(intent: Intent?) {
         val uri = intent?.data ?: return
@@ -72,13 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionState.value = sessionStore.load()
-        val savedSession = sessionState.value
-        if (savedSession != null) {
-            lifecycleScope.launch {
-                runCatching { auth.refreshIfNeeded(savedSession) }
-                    .onSuccess { sessionStore.save(it); sessionState.value = it }
-            }
-        }
+        refreshSavedSessionIfNeeded()
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
