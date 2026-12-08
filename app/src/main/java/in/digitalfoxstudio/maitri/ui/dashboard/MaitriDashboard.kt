@@ -285,7 +285,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                         selected = selected == index,
                         onClick = { selected = index },
                         icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, fontSize = 9.sp, maxLines = 1) },
+                        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Navy,
                             selectedTextColor = Navy,
@@ -412,10 +412,16 @@ private fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column {
-                Text("नमो बुद्धाय 🙏", color = Gold.copy(red = .55f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Hello, $displayName", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Welcome to your community of friendship and compassion.", color = Muted, fontSize = 13.sp)
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Navy, Blue, Color(0xFF526F9A))))
+                    .padding(horizontal = 20.dp, vertical = 22.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("नमो बुद्धाय 🙏", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Hello, $displayName", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("A place to connect, share and grow together.", color = Color.White.copy(alpha = .82f), fontSize = 13.sp)
+                }
             }
         }
         item {
@@ -547,7 +553,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                     Text(name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("@${author?.optString("username").orEmpty().ifBlank { if (isOwnPost) currentProfile.optString("username") else "maitri_member" }}  ·  ${formatSocialTimestamp(post.optString("created_at"), clockNow)}", color = Muted, fontSize = 10.sp)
                 }
-                Icon(Icons.Default.MoreHoriz, "Post options", tint = Muted)
+                // No inactive post menu control; every visible action should work.
             }
             if (body.isNotBlank()) {
                 if (textOnly) {
@@ -664,14 +670,15 @@ private fun FriendsContent(requests: List<JSONObject>, session: AuthSession, rep
     val outgoing = requests.filter { it.optString("sender_id") == session.userId && it.optString("status") == "pending" }
     val relations = requests.associateBy { if (it.optString("sender_id") == session.userId) it.optString("receiver_id") else it.optString("sender_id") }
     fun search() { if (query.trim().removePrefix("@").length < 2) { results = emptyList(); return }; scope.launch { searching = true; error = null; runCatching { repository.searchProfiles(session, query) }.onSuccess { results = it }.onFailure { error = it.message }; searching = false } }
+    LaunchedEffect(query) { delay(350); search() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SectionHeading("Find friends", "Search members by name or @username") }
-        item { OutlinedTextField(query, { query = it; search() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search Maitri members") }, leadingIcon = { Icon(Icons.Default.Search, null) }); if (searching) LinearProgressIndicator(Modifier.fillMaxWidth()); error?.let { Text(it, color = Color.Red) } }
+        item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Search Maitri members") }, leadingIcon = { Icon(Icons.Default.Search, null) }); if (searching) LinearProgressIndicator(Modifier.fillMaxWidth()); error?.let { Text(it, color = Color.Red) } }
         if (query.trim().length >= 2) {
             if (!searching && results.isEmpty() && error == null) item { EmptyCard(Icons.Default.PersonSearch, "No members found", "Try another name or username.") }
             items(results, key = { it.optString("id") }) { person ->
                 val id = person.optString("id"); val rel = relations[id]
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { onOpenProfile(person) }) { Text(person.optString("display_name"), color = Navy, fontWeight = FontWeight.Bold); Text("@" + person.optString("username"), color = Muted, fontSize = 11.sp) }
                     when (rel?.optString("status")) {
                         "accepted" -> Text("Friends", color = Green)
@@ -1020,8 +1027,8 @@ private fun CalendarContent(events: List<JSONObject>) {
             }
             items(monthEvents, key = { it.optString("id") }) { event ->
                 val date = runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(event.optString("event_date")) }.getOrNull()
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.Top) {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
                         Surface(shape = RoundedCornerShape(12.dp), color = Gold.copy(alpha = .18f)) {
                             Text(date?.let { dateFormat.format(it) } ?: event.optString("event_date"), modifier = Modifier.padding(9.dp), color = Navy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1197,7 +1204,7 @@ private fun ProfileContent(
         Text("Google account", color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         message?.let { Text(it, color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
         Spacer(Modifier.height(16.dp))
-        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 ProfileRow("About", bio.ifBlank { "Add a short introduction about yourself." })
                 HorizontalDivider(color = Color(0xFFE9E2D4))
