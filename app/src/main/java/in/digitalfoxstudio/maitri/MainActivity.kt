@@ -1,6 +1,7 @@
 package `in`.digitalfoxstudio.maitri
 
 import android.os.Bundle
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
@@ -41,8 +42,32 @@ private val Cream = Color(0xFFFFF9EC)
 private val Ink = Color(0xFF172B45)
 
 class MainActivity : ComponentActivity() {
-    private val auth by lazy { AuthRepository() }
+    private val auth by lazy { AuthRepository(this) }
     private val sessionStore by lazy { SecureSessionStore(this) }
+    private var googleCallback: ((Result<AuthSession>) -> Unit)? = null
+
+    private fun handleGoogleCallback(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme != "in.digitalfoxstudio.maitri" || uri.host != "login-callback") return
+        val code = uri.getQueryParameter("code")
+        val error = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+        lifecycleScope.launch {
+            val result = runCatching {
+                if (!error.isNullOrBlank()) throw IllegalStateException(error)
+                if (code.isNullOrBlank()) throw IllegalStateException("Google did not return an authorization code.")
+                auth.exchangeGoogleCode(code)
+            }
+            result.onSuccess { sessionStore.save(it) }
+            googleCallback?.invoke(result)
+            googleCallback = null
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleGoogleCallback(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,17 +88,24 @@ class MainActivity : ComponentActivity() {
                                 .onFailure { done(Result.failure(it)) }
                         }
                     },
-                    signOut = { lifecycleScope.launch { sessionStore.clear() } }
+                    signOut = { lifecycleScope.launch { sessionStore.clear() } },
+                    googleSignIn = { callback ->
+                        googleCallback = callback
+                        runCatching { auth.startGoogleSignIn(this@MainActivity) }
+                            .onFailure { googleCallback = null; callback(Result.failure(it)) }
+                    }
                 )
             }
         }
+        handleGoogleCallback(intent)
     }
 }
 
 @Composable
 private fun MaitriLogin(
     authenticate: (String, String, Boolean, Boolean, (Result<AuthSession>) -> Unit) -> Unit,
-    signOut: () -> Unit
+    signOut: () -> Unit,
+    googleSignIn: (((Result<AuthSession>) -> Unit) -> Unit)
 ) {
     var usePhone by remember { mutableStateOf(false) }
     var createAccount by remember { mutableStateOf(false) }
@@ -220,6 +252,25 @@ private fun MaitriLogin(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        OutlinedButton(
+                            onClick = {
+                                busy = true
+                                message = null
+                                googleSignIn { result ->
+                                    busy = false
+                                    result.onSuccess { session = it }
+                                        .onFailure { message = it.message ?: "Google sign-in failed. Please try again." }
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            border = BorderStroke(1.dp, DeepBlue.copy(alpha = .35f))
+                        ) {
+                            Text("G", color = Color(0xFF4285F4), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Continue with Google", color = Midnight, fontWeight = FontWeight.SemiBold)
+                        }
                         TextButton(
                             onClick = {
                                 createAccount = !createAccount
@@ -236,7 +287,7 @@ private fun MaitriLogin(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "No OTP, SMS charges or verification links. Mobile numbers are not verified.",
+                            "Google sign-in or email/mobile password. No OTP or SMS required.",
                             color = Ink.copy(alpha = .62f), fontSize = 11.sp, textAlign = TextAlign.Center
                         )
                     } else {
