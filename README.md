@@ -30,3 +30,6 @@ GitHub Actions builds a debug APK on pushes, pull requests and manual dispatch.
 
 ## Product scope
 Maitri is completely separate from Biz FOX ERP. Planned modules: profiles, friend requests, posts, private chat, Buddhist places and a Hindi/English/Pali Buddhist calendar. No Panchang or astrology features.
+
+
+Initial Android scaffold is committed; check the Actions tab for the CI build result.
