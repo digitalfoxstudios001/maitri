@@ -1,4 +1,4 @@
-package \`in\`.digitalfoxstudio.maitri
+package `in`.digitalfoxstudio.maitri
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,9 +29,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import \`in\`.digitalfoxstudio.maitri.data.auth.AuthRepository
-import \`in\`.digitalfoxstudio.maitri.data.auth.AuthSession
-import \`in\`.digitalfoxstudio.maitri.data.auth.SecureSessionStore
+import `in`.digitalfoxstudio.maitri.data.auth.AuthRepository
+import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
+import `in`.digitalfoxstudio.maitri.data.auth.SecureSessionStore
 import kotlinx.coroutines.launch
 
 private val Midnight = Color(0xFF102B52)
