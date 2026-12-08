@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
 private fun MaitriSplashScreen() {
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Midnight, DeepBlue, Color(0xFF244D78)))
+            Brush.verticalGradient(listOf(Color(0xFF4520B5), Color(0xFF7928D1), Color(0xFFEA69B5)))
         ),
         contentAlignment = Alignment.Center
     ) {
@@ -158,14 +158,14 @@ private fun MaitriSplashScreen() {
                 border = BorderStroke(1.dp, Gold.copy(alpha = .8f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Spa, contentDescription = "Maitri lotus", tint = Gold, modifier = Modifier.size(68.dp))
+                    Image(painter = painterResource(id = R.drawable.launcher_lotus_foreground), contentDescription = "Maitri lotus logo", modifier = Modifier.padding(12.dp))
                 }
             }
             Spacer(Modifier.height(22.dp))
             Text("मैत्री", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-            Text("MAITRI", color = Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+            Text("MAITRI", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
             Spacer(Modifier.height(12.dp))
-            Text("Friendship • Wisdom • Compassion", color = Color.White.copy(alpha = .88f), fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text("Connect • Share • Belong", color = Color.White.copy(alpha = .92f), fontSize = 14.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(30.dp))
             CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Gold, strokeWidth = 2.dp)
             Spacer(Modifier.height(18.dp))
@@ -199,15 +199,15 @@ private fun MaitriGoogleLogin(
                 border = BorderStroke(1.dp, Gold.copy(alpha = .7f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Spa, "Maitri", tint = Gold, modifier = Modifier.size(54.dp))
+                    Image(painter = painterResource(id = R.drawable.launcher_lotus_foreground), contentDescription = "Maitri lotus logo", modifier = Modifier.padding(10.dp))
                 }
             }
             Spacer(Modifier.height(18.dp))
             Text("मैत्री", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text("MAITRI", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
+            Text("MAITRI", color = Color(0xFFFFD8EE), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
             Spacer(Modifier.height(10.dp))
             Text(
-                "Connect through friendship, wisdom and compassion",
+                "Your social world in one place. Connect • Share • Belong.",
                 color = Color.White.copy(alpha = .86f), textAlign = TextAlign.Center,
                 fontSize = 15.sp
             )
