@@ -79,10 +79,18 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
-        getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.\${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+        getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
     }
     suspend fun sendFriendRequest(session: AuthSession, receiverId: String) = withContext(Dispatchers.IO) {
-        request("friend_requests", session.accessToken, "POST", JSONObject().put("sender_id", session.userId).put("receiver_id", receiverId).put("status", "pending").toString(), "return=minimal")
+        if (receiverId == session.userId) throw IOException("You cannot send a request to yourself.")
+        val existing = getArray("friend_requests?select=id,status&sender_id=eq.${session.userId}&receiver_id=eq.$receiverId&limit=1", session.accessToken)
+        if (existing.length() > 0) {
+            val row = existing.getJSONObject(0)
+            if (row.optString("status") == "pending" || row.optString("status") == "accepted") throw IOException("A request already exists or you are already friends.")
+            request("friend_requests?id=eq.${row.optString("id")}", session.accessToken, "PATCH", JSONObject().put("status", "pending").toString(), "return=minimal")
+        } else {
+            request("friend_requests", session.accessToken, "POST", JSONObject().put("sender_id", session.userId).put("receiver_id", receiverId).put("status", "pending").toString(), "return=minimal")
+        }
     }
     suspend fun respondToFriendRequest(session: AuthSession, requestId: String, status: String) = withContext(Dispatchers.IO) {
         if (status !in setOf("accepted", "declined", "cancelled")) throw IOException("Invalid friend request action.")
