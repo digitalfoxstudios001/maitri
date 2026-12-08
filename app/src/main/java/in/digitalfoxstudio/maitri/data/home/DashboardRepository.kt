@@ -111,7 +111,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     suspend fun loadMessages(session: AuthSession, conversationId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray(
-            "messages?select=id,conversation_id,sender_id,body,created_at,edited_at,sender:profiles!messages_sender_id_fkey(display_name,username,avatar_url)&conversation_id=eq.$conversationId&order=created_at.asc&limit=300",
+            "messages?select=id,conversation_id,sender_id,body,media_path,media_type,file_name,created_at,edited_at,sender:profiles!messages_sender_id_fkey(display_name,username,avatar_url)&conversation_id=eq.$conversationId&order=created_at.asc&limit=300",
             session.accessToken
         ).toObjectList().onEach { message ->
             val mediaPath = message.optString("media_path")
@@ -152,7 +152,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         }
         val payload = JSONObject().put("conversation_id", conversationId)
             .put("sender_id", session.userId).put("body", body.trim())
-            .put("media_path", path)
+            .put("media_path", path).put("media_type", mime).put("file_name", uri.lastPathSegment ?: "attachment")
         request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
     }
 
