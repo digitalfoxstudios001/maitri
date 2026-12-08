@@ -205,9 +205,7 @@ private fun HomeContent(
     onOpenCalendar: () -> Unit
 ) {
     val displayName = data.profile.optString("display_name").ifBlank { session.email.substringBefore("@") }
-    val accepted = (0 until data.friendRequests.lengthSafe()).count {
-        data.friendRequests.getJSONObject(it).optString("status") == "accepted"
-    }
+    val accepted = data.friendRequests.count { it.optString("status") == "accepted" }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 20.dp),
@@ -528,4 +526,3 @@ private fun EmptyCard(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
     }
 }
 
-private fun org.json.JSONArray.lengthSafe(): Int = length()
