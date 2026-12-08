@@ -1,7 +1,5 @@
 package `in`.digitalfoxstudio.maitri.data.auth
 
-import android.net.Uri
-import android.util.Base64
 import `in`.digitalfoxstudio.maitri.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,41 +21,35 @@ class AuthRepository(
     private val client: OkHttpClient = OkHttpClient()
 ) {
     private val jsonType = "application/json".toMediaType()
-    private val redirectUrl = "maitri://auth/callback"
 
-    suspend fun sendEmailSignInLink(email: String) = withContext(Dispatchers.IO) {
+    suspend fun sendEmailOtp(email: String) = withContext(Dispatchers.IO) {
         val payload = JSONObject()
-            .put("email", email)
+            .put("email", email.trim())
             .put("create_user", true)
-        val encodedRedirect = Uri.encode(redirectUrl)
-        execute("/auth/v1/otp?redirect_to=$encodedRedirect", payload)
+        execute("/auth/v1/otp", payload)
     }
 
-    fun sessionFromRedirect(uri: Uri?): AuthSession? {
-        if (uri == null || uri.scheme != "maitri" || uri.host != "auth") return null
-
-        val fragment = uri.encodedFragment.orEmpty().removePrefix("#")
-        val fragmentParams = Uri.parse("https://callback.invalid/?$fragment")
-        fun value(key: String): String =
-            uri.getQueryParameter(key) ?: fragmentParams.getQueryParameter(key).orEmpty()
-
-        val access = value("access_token")
-        val refresh = value("refresh_token")
-        if (access.isBlank() || refresh.isBlank()) return null
-
-        val claims = runCatching {
-            val payload = access.split(".").getOrNull(1) ?: return@runCatching JSONObject()
-            val decoded = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            JSONObject(String(decoded, Charsets.UTF_8))
-        }.getOrDefault(JSONObject())
-
-        return AuthSession(
-            accessToken = access,
-            refreshToken = refresh,
-            email = claims.optString("email"),
-            userId = claims.optString("sub")
-        )
-    }
+    suspend fun verifyEmailOtp(email: String, token: String): AuthSession =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("email", email.trim())
+                .put("token", token.trim())
+                .put("type", "email")
+            val result = execute("/auth/v1/verify", payload)
+            val user = result.optJSONObject("user")
+                ?: throw IOException("The server did not return a user account.")
+            val access = result.optString("access_token")
+            val refresh = result.optString("refresh_token")
+            if (access.isBlank() || refresh.isBlank()) {
+                throw IOException("Verification succeeded but no sign-in session was returned.")
+            }
+            AuthSession(
+                accessToken = access,
+                refreshToken = refresh,
+                email = user.optString("email", email),
+                userId = user.optString("id")
+            )
+        }
 
     private fun execute(path: String, payload: JSONObject): JSONObject {
         val request = Request.Builder()
@@ -73,7 +65,8 @@ class AuthRepository(
             if (!response.isSuccessful) {
                 val message = json?.optString("msg").orEmpty()
                     .ifBlank { json?.optString("message").orEmpty() }
-                    .ifBlank { "Authentication failed (HTTP ${response.code}). Please try again." }
+                    .ifBlank { json?.optString("error_description").orEmpty() }
+                    .ifBlank { "Authentication failed (HTTP ${response.code}). Please check the code and try again." }
                 throw IOException(message)
             }
             return json ?: throw IOException("The server returned an invalid response.")
