@@ -1,9 +1,9 @@
-package \`in\`.digitalfoxstudio.maitri.notifications
+package `in`.digitalfoxstudio.maitri.notifications
 
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessaging
-import \`in\`.digitalfoxstudio.maitri.BuildConfig
-import \`in\`.digitalfoxstudio.maitri.data.auth.AuthSession
+import `in`.digitalfoxstudio.maitri.BuildConfig
+import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -35,13 +35,13 @@ object PushTokenRegistrar {
         val request = Request.Builder()
             .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/device_push_tokens?on_conflict=user_id,token")
             .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            .addHeader("Authorization", "Bearer \${session.accessToken}")
+            .addHeader("Authorization", "Bearer ${session.accessToken}")
             .addHeader("Content-Type", "application/json")
             .addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
             .post(payload.toString().toRequestBody(json))
             .build()
         client.newCall(request).execute().use {
-            if (!it.isSuccessful) throw IOException("Could not register notification token (\${it.code}).")
+            if (!it.isSuccessful) throw IOException("Could not register notification token (${it.code}).")
         }
     }
 }
