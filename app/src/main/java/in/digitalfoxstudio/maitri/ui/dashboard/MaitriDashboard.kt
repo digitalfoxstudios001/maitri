@@ -178,6 +178,20 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
         }
     }
     LaunchedEffect(session.userId) { reload() }
+    LaunchedEffect(selected, session.userId) {
+        if (selected == 1 || selected == 2) {
+            while (true) {
+                delay(3500)
+                if (selected == 1) {
+                    runCatching { repository.loadFriendRequests(session) }
+                        .onSuccess { latest -> snapshot = snapshot?.copy(friendRequests = latest) }
+                } else if (selected == 2) {
+                    runCatching { repository.loadDirectConversations(session) }
+                        .onSuccess { latest -> snapshot = snapshot?.copy(conversations = latest) }
+                }
+            }
+        }
+    }
 
     fun openFriendChat(person: JSONObject) {
         val peerId = person.optString("id")
