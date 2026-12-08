@@ -73,6 +73,18 @@ class AuthRepository(
         }
     }
 
+
+    suspend fun refreshIfNeeded(session: AuthSession): AuthSession {
+        val expiring = runCatching {
+            val payload = session.accessToken.split(".").getOrNull(1)
+                ?: return@runCatching true
+            val decoded = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            val expiry = JSONObject(String(decoded, Charsets.UTF_8)).optLong("exp", 0L)
+            expiry <= System.currentTimeMillis() / 1000L + 300L
+        }.getOrDefault(true)
+        return if (expiring) refreshSession(session) else session
+    }
+
     suspend fun refreshSession(session: AuthSession): AuthSession = withContext(Dispatchers.IO) {
         val result = execute(
             "/auth/v1/token?grant_type=refresh_token",
