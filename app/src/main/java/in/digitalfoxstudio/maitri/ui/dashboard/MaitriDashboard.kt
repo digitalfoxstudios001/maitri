@@ -1,5 +1,6 @@
 package `in`.digitalfoxstudio.maitri.ui.dashboard
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -458,15 +461,22 @@ private fun CalendarContent(events: List<JSONObject>) {
 
 @Composable
 private fun ProfileContent(profile: JSONObject, session: AuthSession) {
+    val photoUrl = profile.optString("avatar_url").ifBlank { session.googlePhotoUrl }
+    val fullName = profile.optString("display_name").ifBlank { session.fullName.ifBlank { session.email.substringBefore("@") } }
     Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(24.dp))
-        Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(94.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy, modifier = Modifier.size(54.dp)) }
+        Surface(shape = CircleShape, color = Gold.copy(alpha = .2f), modifier = Modifier.size(112.dp)) {
+            if (photoUrl.isNotBlank()) {
+                AsyncImage(model = photoUrl, contentDescription = "Google profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Person, null, tint = Navy, modifier = Modifier.size(54.dp)) }
+            }
         }
         Spacer(Modifier.height(16.dp))
-        Text(profile.optString("display_name").ifBlank { session.email.substringBefore("@") }, color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(fullName, color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("@${profile.optString("username")}", color = Muted, fontSize = 12.sp)
         Text(session.email, color = Muted, fontSize = 12.sp)
+        Text("Google account", color = Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(20.dp))
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -478,7 +488,7 @@ private fun ProfileContent(profile: JSONObject, session: AuthSession) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("Your Maitri profile is connected to your Google account.", color = Muted, fontSize = 11.sp)
+        Text("Your name and profile photo are synced from your Google account. Profile photo editing is being connected to secure image storage.", color = Muted, fontSize = 11.sp)
     }
 }
 
