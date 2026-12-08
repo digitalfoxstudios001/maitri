@@ -130,11 +130,21 @@ fun PeerCallScreen(
         if (callId.isBlank()) return@LaunchedEffect
         var remoteDescriptionSet = incomingCallId != null
         val seen = mutableSetOf<String>()
+        val ringingStartedAt = System.currentTimeMillis()
         while (true) {
             try {
                 val call = signaling.getCall(session, callId)
                 if (call == null || call.optString("status") in setOf("ended", "rejected", "cancelled", "missed")) {
-                    status = if (call?.optString("status") == "rejected") "Call declined" else "Call ended"
+                    status = when (call?.optString("status")) {
+                        "rejected" -> "Call declined"
+                        "missed" -> "No answer"
+                        else -> "Call ended"
+                    }
+                    break
+                }
+                if (incomingCallId == null && call.optString("status") == "ringing" && System.currentTimeMillis() - ringingStartedAt > 45_000) {
+                    runCatching { signaling.setStatus(session, callId, "missed") }
+                    status = "No answer — your friend may be offline."
                     break
                 }
                 if (!remoteDescriptionSet && call.optString("status") == "accepted") {
