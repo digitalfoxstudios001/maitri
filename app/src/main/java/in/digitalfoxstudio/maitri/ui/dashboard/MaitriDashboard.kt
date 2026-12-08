@@ -761,7 +761,7 @@ private fun FriendsContent(
     val incoming = requests.filter { it.optString("receiver_id") == session.userId && it.optString("status") == "pending" }
     val outgoing = requests.filter { it.optString("sender_id") == session.userId && it.optString("status") == "pending" }
     val friends = requests.filter { it.optString("status") == "accepted" }
-    val relations = requests.associateBy { if (it.optString("sender_id") == session.userId) it.optString("receiver_id") else it.optString("sender_id") }
+    val relations = requests.asReversed().associateBy { if (it.optString("sender_id") == session.userId) it.optString("receiver_id") else it.optString("sender_id") }
 
     fun searchMembers() {
         val term = query.trim()
@@ -1114,6 +1114,9 @@ private fun ProfileContent(
             saving = false
         }
     }
+    val profileStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        galleryPicker.launch("image/*")
+    }
     val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) scope.launch {
             saving = true
@@ -1134,7 +1137,11 @@ private fun ProfileContent(
             title = { Text("Change profile picture", color = Navy) },
             text = { Text("Choose a photo from your gallery or take a new photo with your camera.") },
             confirmButton = {
-                TextButton(onClick = { showPhotoOptions = false; galleryPicker.launch("image/*") }) { Text("Gallery") }
+                TextButton(onClick = {
+                    showPhotoOptions = false
+                    if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) profileStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    else galleryPicker.launch("image/*")
+                }) { Text("Gallery") }
             },
             dismissButton = {
                 TextButton(onClick = { showPhotoOptions = false; cameraPicker.launch(null) }) { Text("Camera") }
