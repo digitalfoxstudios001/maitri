@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         val savedSession = sessionState.value
         if (savedSession != null) {
             lifecycleScope.launch {
-                runCatching { auth.refreshSession(savedSession) }
+                runCatching { auth.refreshIfNeeded(savedSession) }
                     .onSuccess { sessionStore.save(it); sessionState.value = it }
             }
         }
