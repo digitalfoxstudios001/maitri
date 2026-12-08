@@ -1,5 +1,6 @@
 package `in`.digitalfoxstudio.maitri
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,32 +41,44 @@ private val Ink = Color(0xFF172B45)
 class MainActivity : ComponentActivity() {
     private val auth by lazy { AuthRepository() }
     private val sessionStore by lazy { SecureSessionStore(this) }
+    private var callbackSession by mutableStateOf<AuthSession?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleAuthIntent(intent)
         setContent {
             MaitriTheme {
                 LoginScreen(
-                    sendCode = { email, done ->
+                    initialSession = callbackSession,
+                    sendLink = { email, done ->
                         lifecycleScope.launch {
-                            runCatching { auth.sendEmailOtp(email) }
+                            runCatching { auth.sendEmailSignInLink(email) }
                                 .onSuccess { done(Result.success(Unit)) }
                                 .onFailure { done(Result.failure(it)) }
                         }
                     },
-                    verifyCode = { email, code, done ->
+                    signOut = {
                         lifecycleScope.launch {
-                            runCatching { auth.verifyEmailOtp(email, code) }
-                                .onSuccess { session ->
-                                    sessionStore.save(session)
-                                    done(Result.success(session))
-                                }
-                                .onFailure { done(Result.failure(it)) }
+                            sessionStore.clear()
+                            callbackSession = null
                         }
-                    },
-                    signOut = { sessionStore.clear() }
+                    }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    private fun handleAuthIntent(intent: Intent?) {
+        val session = auth.sessionFromRedirect(intent?.data) ?: return
+        lifecycleScope.launch {
+            runCatching { sessionStore.save(session) }
+                .onSuccess { callbackSession = session }
         }
     }
 }
@@ -82,16 +95,23 @@ private fun MaitriTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun LoginScreen(
-    sendCode: (String, (Result<Unit>) -> Unit) -> Unit,
-    verifyCode: (String, String, (Result<AuthSession>) -> Unit) -> Unit,
+    initialSession: AuthSession?,
+    sendLink: (String, (Result<Unit>) -> Unit) -> Unit,
     signOut: () -> Unit
 ) {
     var email by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var signedIn by remember { mutableStateOf<AuthSession?>(null) }
+    var signedIn by remember { mutableStateOf<AuthSession?>(initialSession) }
+
+    LaunchedEffect(initialSession) {
+        if (initialSession != null) {
+            signedIn = initialSession
+            sent = false
+            notice = null
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(Midnight, DeepBlue, Color(0xFF244D78)))
@@ -121,12 +141,14 @@ private fun LoginScreen(
                 color = Cream, shadowElevation = 12.dp) {
                 Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (signedIn == null) {
-                        Text(if (sent) "Verify your email" else "Welcome to Maitri",
+                        Text(if (sent) "Check your email" else "Welcome to Maitri",
                             color = Midnight, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text(if (sent) "Enter the 6-digit code sent to $email"
-                            else "Sign in or create your account with email",
-                            color = Ink.copy(alpha = .72f), fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Text(
+                            if (sent) "We sent a secure sign-in link to $email. Open that email and tap “Sign in to Maitri”. This app will open automatically."
+                            else "Sign in or create your account with your email address.",
+                            color = Ink.copy(alpha = .72f), fontSize = 13.sp, textAlign = TextAlign.Center
+                        )
                         Spacer(Modifier.height(18.dp))
                         OutlinedTextField(
                             value = email, onValueChange = { email = it.trim(); notice = null },
@@ -136,34 +158,20 @@ private fun LoginScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             shape = RoundedCornerShape(14.dp)
                         )
-                        if (sent) {
-                            Spacer(Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = otp,
-                                onValueChange = { otp = it.filter(Char::isDigit).take(6); notice = null },
-                                modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                                label = { Text("6-digit verification code") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                        }
                         Spacer(Modifier.height(16.dp))
                         Button(
                             onClick = {
-                                busy = true; notice = null
-                                if (!sent) sendCode(email) { result ->
+                                busy = true
+                                notice = null
+                                sendLink(email) { result ->
                                     busy = false
                                     result.onSuccess {
                                         sent = true
-                                        notice = "Code sent. Check your inbox and spam folder."
-                                    }.onFailure { notice = it.message ?: "Could not send code." }
-                                } else verifyCode(email, otp) { result ->
-                                    busy = false
-                                    result.onSuccess { signedIn = it }
-                                        .onFailure { notice = it.message ?: "Incorrect or expired code." }
+                                        notice = "Sign-in link sent. Check your inbox and spam folder."
+                                    }.onFailure { notice = it.message ?: "Could not send sign-in link." }
                                 }
                             },
-                            enabled = !busy && if (sent) otp.length == 6
+                            enabled = !busy && if (sent) email.contains("@")
                                 else email.contains("@") && email.substringAfter("@").contains("."),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(15.dp),
@@ -173,26 +181,19 @@ private fun LoginScreen(
                                 CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
                             }
-                            Text(when { busy && sent -> "Verifying…"; busy -> "Sending code…"
-                                sent -> "Verify and continue"; else -> "Send verification code" },
-                                fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when { busy -> "Sending link…"; sent -> "Resend sign-in link"; else -> "Email me a sign-in link" },
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         if (sent && !busy) {
-                            TextButton(onClick = { sent = false; otp = ""; notice = null }) {
+                            TextButton(onClick = { sent = false; notice = null }) {
                                 Text("Change email address")
                             }
-                            TextButton(onClick = {
-                                busy = true
-                                sendCode(email) { result ->
-                                    busy = false
-                                    result.onSuccess { notice = "A new code has been sent." }
-                                        .onFailure { notice = it.message ?: "Could not resend code." }
-                                }
-                            }) { Text("Resend code") }
                         }
                         notice?.let {
                             Spacer(Modifier.height(6.dp))
-                            Text(it, color = if (it.startsWith("Code sent") || it.startsWith("A new"))
+                            Text(it, color = if (it.startsWith("Sign-in link sent"))
                                 Color(0xFF236342) else Color(0xFF9A3E32),
                                 fontSize = 12.sp, textAlign = TextAlign.Center)
                         }
@@ -202,13 +203,18 @@ private fun LoginScreen(
                         Spacer(Modifier.height(8.dp))
                         Text("Email verified successfully", color = Color(0xFF236342),
                             fontWeight = FontWeight.SemiBold)
-                        Text(signedIn?.email.orEmpty(), color = Ink)
+                        if (signedIn?.email.orEmpty().isNotBlank()) {
+                            Text(signedIn?.email.orEmpty(), color = Ink)
+                        }
                         Spacer(Modifier.height(14.dp))
-                        Text("Your Maitri account is ready. Community features are being developed.",
-                            color = Ink.copy(alpha = .75f), textAlign = TextAlign.Center, fontSize = 13.sp)
+                        Text("Your Maitri sign-in is complete.", color = Ink.copy(alpha = .75f),
+                            textAlign = TextAlign.Center, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = {
-                            signOut(); signedIn = null; sent = false; otp = ""
+                            signOut()
+                            signedIn = null
+                            sent = false
+                            email = ""
                         }) { Text("Sign out") }
                     }
                     Spacer(Modifier.height(12.dp))
