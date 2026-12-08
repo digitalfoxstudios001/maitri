@@ -42,7 +42,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             session.accessToken
         ).toObjectList()
         val conversations = getArray(
-            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at)&user_id=eq.${session.userId}&order=joined_at.desc&limit=30",
+            "conversation_members?select=conversation_id,conversations!conversation_members_conversation_id_fkey(id,title,is_group,created_at,messages(body,created_at))&messages.order=created_at.desc&messages.limit=1&user_id=eq.${session.userId}&order=joined_at.desc&limit=30",
             session.accessToken
         ).toObjectList()
         val places = getArray(
