@@ -4,6 +4,7 @@ import `in`.digitalfoxstudio.maitri.BuildConfig
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +34,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
         val profile = ensureProfile(session)
         val posts = getArray(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url)&order=created_at.desc&limit=30",
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size)&order=created_at.desc&limit=30",
             session.accessToken
         ).toObjectList()
         val requests = getArray(
@@ -53,7 +54,17 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             session.accessToken
         ).toObjectList()
         hydrateAvatar(profile, session.accessToken)
-        posts.forEach { post -> post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) } }
+        posts.forEach { post ->
+            post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) }
+            val attachments = post.optJSONArray("attachments")
+            if (attachments != null) {
+                for (i in 0 until attachments.length()) {
+                    val attachment = attachments.optJSONObject(i) ?: continue
+                    val path = attachment.optString("storage_path")
+                    if (path.isNotBlank()) attachment.put("signed_url", signStorageObject(path, session.accessToken))
+                }
+            }
+        }
         DashboardSnapshot(profile, posts, requests, conversations, places, events)
     }
 
@@ -144,6 +155,99 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             .put("body", clean)
             .put("visibility", "public")
         request("posts", session.accessToken, "POST", payload.toString(), "return=minimal")
+    }
+
+
+    suspend fun createPostWithAttachments(
+        session: AuthSession,
+        body: String,
+        context: Context,
+        attachmentUris: List<Uri>
+    ) = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        if (clean.isBlank() && attachmentUris.isEmpty()) throw IOException("Write something or attach a file before posting.")
+        if (attachmentUris.size > 10) throw IOException("You can attach up to 10 files to one post.")
+        val files = attachmentUris.map { uri ->
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val allowed = setOf(
+                "image/jpeg", "image/png", "image/webp", "image/gif",
+                "video/mp4", "video/webm", "application/pdf", "text/plain",
+                "application/msword",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            )
+            if (mime !in allowed) throw IOException("This file type is not supported: $mime")
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IOException("Could not read one of the selected files.")
+            if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) throw IOException("Each attachment must be smaller than 25 MB.")
+            var fileName = "attachment"
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) fileName = cursor.getString(0) ?: fileName
+            }
+            Triple(bytes, mime, fileName.take(180))
+        }
+        val postPayload = JSONObject()
+            .put("author_id", session.userId)
+            .put("body", clean)
+            .put("visibility", "public")
+        val created = JSONArray(request("posts", session.accessToken, "POST", postPayload.toString(), "return=representation"))
+        if (created.length() == 0) throw IOException("The post was not created.")
+        val postId = created.getJSONObject(0).optString("id")
+        files.forEachIndexed { index, file ->
+            val (bytes, mime, fileName) = file
+            val extension = when (mime) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                "video/mp4" -> "mp4"
+                "video/webm" -> "webm"
+                "application/pdf" -> "pdf"
+                "text/plain" -> "txt"
+                "application/msword" -> "doc"
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+                else -> "jpg"
+            }
+            val path = "${session.userId}/posts/$postId/${UUID.randomUUID()}.$extension"
+            val upload = Request.Builder()
+                .url("$base/storage/v1/object/maitri-media/$path")
+                .addHeader("apikey", apiKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", mime)
+                .addHeader("x-upsert", "false")
+                .post(bytes.toRequestBody(mime.toMediaType()))
+                .build()
+            client.newCall(upload).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Attachment upload failed (${response.code}).")
+            }
+            val row = JSONObject()
+                .put("post_id", postId)
+                .put("owner_id", session.userId)
+                .put("storage_path", path)
+                .put("file_name", fileName)
+                .put("mime_type", mime)
+                .put("file_size", bytes.size)
+            request("post_attachments", session.accessToken, "POST", row.toString(), "return=minimal")
+            if (index == 0) {
+                request("posts?id=eq.$postId", session.accessToken, "PATCH",
+                    JSONObject().put("media_path", path).toString(), "return=minimal")
+            }
+        }
+    }
+
+    private fun signStorageObject(path: String, token: String): String {
+        val payload = JSONObject().put("expiresIn", 31536000)
+        val signRequest = Request.Builder()
+            .url("$base/storage/v1/object/sign/maitri-media/$path")
+            .addHeader("apikey", apiKey)
+            .addHeader("Authorization", "Bearer $token")
+            .post(payload.toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(signRequest).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Could not load attachment (${response.code}).")
+            val signed = JSONObject(body).optString("signedURL")
+            if (signed.isBlank()) throw IOException("The media service returned no file link.")
+            return if (signed.startsWith("http")) signed else "$base/storage/v1$signed"
+        }
     }
 
     private fun ensureProfile(session: AuthSession): JSONObject {
