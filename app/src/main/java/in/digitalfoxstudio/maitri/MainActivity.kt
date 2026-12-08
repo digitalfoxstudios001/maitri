@@ -31,6 +31,7 @@ import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
 import `in`.digitalfoxstudio.maitri.ui.dashboard.MaitriDashboard
 import `in`.digitalfoxstudio.maitri.notifications.PushTokenRegistrar
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val Midnight = Color(0xFF102B52)
 private val DeepBlue = Color(0xFF173D6B)
@@ -100,35 +101,76 @@ class MainActivity : ComponentActivity() {
                     surface = Color.White, onPrimary = Color.White, onBackground = Ink
                 )
             ) {
-                val session = sessionState.value
-                if (session != null) {
-                    MaitriDashboard(
-                        session = session,
-                        repository = remember { DashboardRepository() },
-                        onLogout = {
-                            val current = sessionState.value
-                            lifecycleScope.launch {
-                                if (current != null) runCatching { auth.signOut(current) }
-                                sessionStore.clear()
-                                sessionState.value = null
-                            }
-                        }
-                    )
+                var splashVisible by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(3_000)
+                    splashVisible = false
+                }
+                if (splashVisible) {
+                    MaitriSplashScreen()
                 } else {
-                    MaitriGoogleLogin(
-                        googleSignIn = { callback ->
-                            googleCallback = callback
-                            runCatching { auth.startGoogleSignIn(this@MainActivity) }
-                                .onFailure {
-                                    googleCallback = null
-                                    callback(Result.failure(it))
+                    val session = sessionState.value
+                    if (session != null) {
+                        MaitriDashboard(
+                            session = session,
+                            repository = remember { DashboardRepository() },
+                            onLogout = {
+                                val current = sessionState.value
+                                lifecycleScope.launch {
+                                    if (current != null) runCatching { auth.signOut(current) }
+                                    sessionStore.clear()
+                                    sessionState.value = null
                                 }
-                        }
-                    )
+                            }
+                        )
+                    } else {
+                        MaitriGoogleLogin(
+                            googleSignIn = { callback ->
+                                googleCallback = callback
+                                runCatching { auth.startGoogleSignIn(this@MainActivity) }
+                                    .onFailure {
+                                        googleCallback = null
+                                        callback(Result.failure(it))
+                                    }
+                            }
+                        )
+                    }
                 }
             }
         }
         handleGoogleCallback(intent)
+    }
+}
+
+@Composable
+private fun MaitriSplashScreen() {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Midnight, DeepBlue, Color(0xFF244D78)))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                modifier = Modifier.size(112.dp),
+                shape = CircleShape,
+                color = Gold.copy(alpha = .16f),
+                border = BorderStroke(1.dp, Gold.copy(alpha = .8f))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Spa, contentDescription = "Maitri lotus", tint = Gold, modifier = Modifier.size(68.dp))
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("मैत्री", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+            Text("MAITRI", color = Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("Friendship • Wisdom • Compassion", color = Color.White.copy(alpha = .88f), fontSize = 13.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(30.dp))
+            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Gold, strokeWidth = 2.dp)
+            Spacer(Modifier.height(18.dp))
+            Text("Digital FOX Studio", color = Color.White.copy(alpha = .68f), fontSize = 11.sp)
+        }
     }
 }
 
