@@ -99,44 +99,13 @@ class AuthRepository(
 
     private val jsonType = "application/json".toMediaType()
 
-    suspend fun signUp(identifier: String, password: String, usePhone: Boolean): AuthSession =
-        withContext(Dispatchers.IO) {
-            validate(identifier, password, usePhone)
-            val payload = JSONObject()
-                .put(if (usePhone) "phone" else "email", identifier.trim())
-                .put("password", password)
-            val result = execute("/auth/v1/signup", payload)
-            sessionFrom(result, identifier.trim())
-        }
-
-    suspend fun signIn(identifier: String, password: String, usePhone: Boolean): AuthSession =
-        withContext(Dispatchers.IO) {
-            validate(identifier, password, usePhone)
-            val payload = JSONObject()
-                .put(if (usePhone) "phone" else "email", identifier.trim())
-                .put("password", password)
-            val result = execute("/auth/v1/token?grant_type=password", payload)
-            sessionFrom(result, identifier.trim())
-        }
-
-    private fun validate(identifier: String, password: String, usePhone: Boolean) {
-        val clean = identifier.trim()
-        if (usePhone && !clean.matches(Regex("^\\+[1-9][0-9]{7,14}$"))) {
-            throw IOException("Enter mobile number with country code, e.g. +919876543210.")
-        }
-        if (!usePhone && (!clean.contains("@") || !clean.substringAfter("@").contains("."))) {
-            throw IOException("Enter a valid email address.")
-        }
-        if (password.length < 8) throw IOException("Password must contain at least 8 characters.")
-    }
-
     private fun sessionFrom(result: JSONObject, identifier: String): AuthSession {
         val user = result.optJSONObject("user")
             ?: throw IOException("No account details were returned. Check Supabase Auth settings.")
         val access = result.optString("access_token")
         val refresh = result.optString("refresh_token")
         if (access.isBlank() || refresh.isBlank()) {
-            throw IOException("Account created, but sign-in requires confirmation. Disable email and phone confirmations in Supabase Auth settings to use password-only login.")
+            throw IOException("Google sign-in did not return a complete session. Please try again.")
         }
         val metadata = user.optJSONObject("user_metadata") ?: JSONObject()
         val identityData = user.optJSONArray("identities")?.optJSONObject(0)
