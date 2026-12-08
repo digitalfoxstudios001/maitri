@@ -1,0 +1,110 @@
+package `in`.digitalfoxstudio.maitri.data.home
+
+import `in`.digitalfoxstudio.maitri.BuildConfig
+import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+
+data class DashboardSnapshot(
+    val profile: JSONObject,
+    val posts: List<JSONObject>,
+    val friendRequests: List<JSONObject>,
+    val places: List<JSONObject>,
+    val events: List<JSONObject>
+)
+
+class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
+    private val base = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
+    private val jsonType = "application/json".toMediaType()
+
+    suspend fun load(session: AuthSession): DashboardSnapshot = withContext(Dispatchers.IO) {
+        val profile = ensureProfile(session)
+        val posts = getArray(
+            "posts?select=id,author_id,body,media_path,visibility,created_at,profiles!posts_author_id_fkey(display_name,username,avatar_url)&order=created_at.desc&limit=30",
+            session.accessToken
+        )
+        val requests = getArray(
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50",
+            session.accessToken
+        )
+        val places = getArray(
+            "buddhist_places?select=id,name,description,history,state,city,address,latitude,longitude,image_urls&is_published=eq.true&order=name.asc&limit=100",
+            session.accessToken
+        )
+        val events = getArray(
+            "calendar_events?select=id,title,title_hi,title_pali,description,event_date,event_type,tradition_note,source_name&is_published=eq.true&order=event_date.asc&limit=100",
+            session.accessToken
+        )
+        DashboardSnapshot(profile, posts, requests, places, events)
+    }
+
+    private fun ensureProfile(session: AuthSession): JSONObject {
+        val existing = getArray(
+            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language&id=eq.${session.userId}&limit=1",
+            session.accessToken
+        )
+        if (existing.length() > 0) return existing.getJSONObject(0)
+
+        val local = session.email.substringBefore("@").lowercase()
+            .replace(Regex("[^a-z0-9_]"), "").take(18).ifBlank { "maitri_user" }
+        val suffix = session.userId.replace("-", "").take(6).lowercase()
+        val display = session.email.substringBefore("@").replace(Regex("[._-]+"), " ")
+            .trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        val payload = JSONObject()
+            .put("id", session.userId)
+            .put("username", "${local}_${suffix}")
+            .put("display_name", display.ifBlank { "Maitri Member" })
+            .put("preferred_language", "hi")
+        val response = request(
+            "profiles",
+            session.accessToken,
+            "POST",
+            payload.toString(),
+            "return=representation"
+        )
+        val rows = JSONArray(response)
+        if (rows.length() > 0) return rows.getJSONObject(0)
+        throw IOException("Your account is signed in, but Maitri could not create your profile.")
+    }
+
+    private fun getArray(path: String, token: String): JSONArray {
+        val body = request(path, token, "GET")
+        return JSONArray(body)
+    }
+
+    private fun request(
+        path: String,
+        token: String,
+        method: String,
+        body: String? = null,
+        prefer: String? = null
+    ): String {
+        val builder = Request.Builder()
+            .url("$base/rest/v1/$path")
+            .addHeader("apikey", apiKey)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Accept", "application/json")
+        if (prefer != null) builder.addHeader("Prefer", prefer)
+        when (method) {
+            "POST" -> builder.post((body ?: "{}").toRequestBody(jsonType))
+            else -> builder.get()
+        }
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val detail = runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty()
+                throw IOException(detail.ifBlank { "Maitri data request failed (${response.code})." })
+            }
+            return text
+        }
+    }
+}
