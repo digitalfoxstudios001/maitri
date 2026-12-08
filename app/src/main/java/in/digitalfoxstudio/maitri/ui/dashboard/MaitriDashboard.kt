@@ -74,6 +74,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableIntStateOf(0) }
+    var friendsInitialQuery by remember { mutableStateOf("") }
     var openConversation by remember { mutableStateOf<JSONObject?>(null) }
     var selectedProfile by remember { mutableStateOf<JSONObject?>(null) }
     var showComposer by remember { mutableStateOf(false) }
@@ -177,6 +178,24 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
         }
     }
     LaunchedEffect(session.userId) { reload() }
+
+    fun openFriendChat(person: JSONObject) {
+        val peerId = person.optString("id")
+        if (peerId.isBlank()) { error = "This friend's profile is unavailable."; return }
+        scope.launch {
+            runCatching { repository.getOrCreateDirectConversation(session, peerId) }
+                .onSuccess { conversationId ->
+                    openConversation = JSONObject()
+                        .put("conversation_id", conversationId)
+                        .put("peer_id", peerId)
+                        .put("peer_name", person.optString("display_name").ifBlank { person.optString("username").ifBlank { "Maitri friend" } })
+                        .put("peer_avatar_url", person.optString("avatar_url"))
+                    selected = 2
+                    reload()
+                }
+                .onFailure { error = it.message ?: "Could not open chat." }
+        }
+    }
     BackHandler(enabled = selectedProfile != null || (selected == 2 && openConversation != null)) { if (selectedProfile != null) selectedProfile = null else openConversation = null }
 
     if (updateDialog) {
@@ -293,9 +312,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                     Triple("Home", Icons.Default.Home, 0),
                     Triple("Friends", Icons.Default.Groups, 1),
                     Triple("Chats", Icons.Default.Forum, 2),
-                    Triple("Places", Icons.Default.Place, 3),
-                    Triple("Calendar", Icons.Default.CalendarMonth, 4),
-                    Triple("Profile", Icons.Default.Person, 5)
+                    Triple("Profile", Icons.Default.Person, 3)
                 )
                 destinations.forEach { (label, icon, index) ->
                     NavigationBarItem(
@@ -319,9 +336,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                 title = when (selected) {
                     1 -> "Friends"
                     2 -> if (openConversation == null) "Messages" else "Conversation"
-                    3 -> "Buddhist places"
-                    4 -> "Buddhist calendar"
-                    5 -> "My profile"
+                    3 -> "My profile"
                     else -> "Maitri community"
                 },
                 onRefresh = { reload() },
@@ -361,21 +376,32 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             session = session,
                             repository = repository,
                             onCompose = { showComposer = true },
-                            onOpenFriends = { selected = 1 },
-                            onOpenPlaces = { selected = 3 },
-                            onOpenCalendar = { selected = 4 },
+                            onSearchFriends = { query -> friendsInitialQuery = query; selected = 1 },
                             onOpenProfile = { selectedProfile = it }
                         )
-                        1 -> FriendsContent(data.friendRequests, session, repository, onOpenProfile = { selectedProfile = it }, onStartCall = { person, type ->
-                            activeCall = JSONObject().put("peer_id", person.optString("id")).put("peer_name", person.optString("display_name")).put("call_type", type)
-                        })
+                        1 -> FriendsContent(
+                            requests = data.friendRequests,
+                            session = session,
+                            repository = repository,
+                            initialQuery = friendsInitialQuery,
+                            onRefresh = { reload() },
+                            onOpenProfile = { selectedProfile = it },
+                            onOpenChat = { openFriendChat(it) }
+                        )
                         2 -> {
                             val active = openConversation
                             if (active == null) ChatsContent(data.conversations) { openConversation = it }
-                            else ChatThreadContent(session, repository, active) { openConversation = null }
+                            else ChatThreadContent(
+                                session = session,
+                                repository = repository,
+                                conversation = active,
+                                onBack = { openConversation = null },
+                                onCall = { peerId, type ->
+                                    activeCall = JSONObject().put("peer_id", peerId)
+                                        .put("peer_name", active.optString("peer_name")).put("call_type", type)
+                                }
+                            )
                         }
-                        3 -> PlacesContent(data.places)
-                        4 -> CalendarContent(data.events)
                         else -> ProfileContent(data.profile, session, repository, onRefresh = { reload() }, onLogout = onLogout)
                     }
                 }
