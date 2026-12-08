@@ -63,3 +63,6 @@ drop policy if exists "users read direct message attachments" on storage.objects
 create policy "users read direct message attachments" on storage.objects for select to authenticated
 using (bucket_id='maitri-media' and (storage.foldername(name))[2]='messages'
  and exists(select 1 from public.conversation_members m where m.conversation_id=((storage.foldername(name))[3])::uuid and m.user_id=auth.uid()));
+
+alter table public.messages add column if not exists media_type text;
+alter table public.messages add column if not exists file_name text;
