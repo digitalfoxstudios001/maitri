@@ -2,6 +2,9 @@ package `in`.digitalfoxstudio.maitri.data.home
 
 import `in`.digitalfoxstudio.maitri.BuildConfig
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
+import android.content.Context
+import android.net.Uri
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -49,7 +52,88 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             "calendar_events?select=id,title,title_hi,title_pali,description,event_date,event_type,tradition_note,source_name&is_published=eq.true&order=event_date.asc&limit=100",
             session.accessToken
         ).toObjectList()
+        hydrateAvatar(profile, session.accessToken)
+        posts.forEach { post -> post.optJSONObject("author")?.let { hydrateAvatar(it, session.accessToken) } }
         DashboardSnapshot(profile, posts, requests, conversations, places, events)
+    }
+
+
+    suspend fun updateProfile(
+        session: AuthSession,
+        bio: String,
+        isPrivate: Boolean,
+        language: String
+    ) = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("bio", bio.trim().take(500))
+            .put("is_private", isPrivate)
+            .put("preferred_language", language)
+        request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH", payload.toString(), "return=minimal")
+    }
+
+    suspend fun uploadAvatar(
+        session: AuthSession,
+        context: Context,
+        uri: Uri
+    ): String = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IOException("Could not read the selected photo.")
+        uploadAvatarBytes(session, bytes, context.contentResolver.getType(uri) ?: "image/jpeg")
+    }
+
+    suspend fun uploadAvatarBytes(
+        session: AuthSession,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg"
+    ): String = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) throw IOException("The selected image is empty.")
+        if (bytes.size > 10 * 1024 * 1024) throw IOException("Choose an image smaller than 10 MB.")
+        if (mimeType !in listOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
+            throw IOException("Choose a JPG, PNG, WEBP or GIF image.")
+        }
+        val ext = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
+        val path = "${session.userId}/avatars/${UUID.randomUUID()}.$ext"
+        val upload = Request.Builder()
+            .url("$base/storage/v1/object/maitri-media/$path")
+            .addHeader("apikey", apiKey)
+            .addHeader("Authorization", "Bearer ${session.accessToken}")
+            .addHeader("Content-Type", mimeType)
+            .addHeader("x-upsert", "false")
+            .post(bytes.toRequestBody(mimeType.toMediaType()))
+            .build()
+        client.newCall(upload).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Photo upload failed (${response.code}).")
+        }
+        request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH",
+            JSONObject().put("avatar_url", "maitri-media:$path").toString(), "return=minimal")
+        signAvatar(path, session.accessToken)
+    }
+
+    private fun hydrateAvatar(profile: JSONObject, token: String) {
+        val stored = profile.optString("avatar_url")
+        if (stored.startsWith("maitri-media:")) {
+            val path = stored.removePrefix("maitri-media:")
+            profile.put("avatar_display_url", signAvatar(path, token))
+        } else {
+            profile.put("avatar_display_url", stored)
+        }
+    }
+
+    private fun signAvatar(path: String, token: String): String {
+        val payload = JSONObject().put("expiresIn", 31536000)
+        val request = Request.Builder()
+            .url("$base/storage/v1/object/sign/maitri-media/$path")
+            .addHeader("apikey", apiKey)
+            .addHeader("Authorization", "Bearer $token")
+            .post(payload.toString().toRequestBody(jsonType))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Could not load your profile photo (${response.code}).")
+            val signed = JSONObject(body).optString("signedURL")
+            if (signed.isBlank()) throw IOException("The photo service returned no image link.")
+            return if (signed.startsWith("http")) signed else "$base/storage/v1$signed"
+        }
     }
 
     suspend fun createPost(session: AuthSession, body: String) = withContext(Dispatchers.IO) {
