@@ -113,15 +113,26 @@ class AuthRepository(
         if (access.isBlank() || refresh.isBlank()) {
             throw IOException("Account created, but sign-in requires confirmation. Disable email and phone confirmations in Supabase Auth settings to use password-only login.")
         }
+        val metadata = user.optJSONObject("user_metadata") ?: JSONObject()
+        val identityData = user.optJSONArray("identities")?.optJSONObject(0)
+            ?.optJSONObject("identity_data") ?: JSONObject()
+        val fullName = metadata.optString("full_name").ifBlank {
+            metadata.optString("name").ifBlank {
+                identityData.optString("name").ifBlank { identityData.optString("full_name") }
+            }
+        }
+        val googlePhoto = metadata.optString("avatar_url").ifBlank {
+            metadata.optString("picture").ifBlank {
+                identityData.optString("avatar_url").ifBlank { identityData.optString("picture") }
+            }
+        }
         return AuthSession(
             accessToken = access,
             refreshToken = refresh,
             email = user.optString("email").ifBlank { user.optString("phone", identifier) },
             userId = user.optString("id"),
-            fullName = user.optJSONObject("user_metadata")?.optString("full_name")
-                ?.ifBlank { user.optJSONObject("user_metadata")?.optString("name").orEmpty() }.orEmpty(),
-            googlePhotoUrl = user.optJSONObject("user_metadata")?.optString("avatar_url")
-                ?.ifBlank { user.optJSONObject("user_metadata")?.optString("picture").orEmpty() }.orEmpty()
+            fullName = fullName,
+            googlePhotoUrl = googlePhoto
         )
     }
 
