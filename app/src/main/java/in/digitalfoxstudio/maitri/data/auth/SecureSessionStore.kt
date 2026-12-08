@@ -1,4 +1,4 @@
-package in.digitalfoxstudio.maitri.data.auth
+package `in`.digitalfoxstudio.maitri.data.auth
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
