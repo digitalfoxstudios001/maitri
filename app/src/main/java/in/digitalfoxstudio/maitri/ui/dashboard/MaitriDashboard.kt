@@ -984,6 +984,10 @@ private fun ChatThreadContent(
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val attachmentMimeTypes = arrayOf("image/*", "video/*", "application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    val chatStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        attachmentPicker.launch(attachmentMimeTypes)
+    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = true
@@ -1037,7 +1041,10 @@ private fun ChatThreadContent(
         }
         errorText?.let { Text(it, color = Color(0xFF9C3D32), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
         Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = !busy, onClick = { attachmentPicker.launch(arrayOf("image/*", "video/*", "application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) }) {
+            IconButton(enabled = !busy, onClick = {
+                if (Build.VERSION.SDK_INT <= 32 && context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) chatStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                else attachmentPicker.launch(attachmentMimeTypes)
+            }) {
                 Icon(Icons.Default.AttachFile, "Attach photo, video or file", tint = Navy)
             }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4, enabled = !busy, shape = RoundedCornerShape(22.dp))
