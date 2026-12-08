@@ -1,4 +1,4 @@
-package \`in\`.digitalfoxstudio.maitri.notifications
+package `in`.digitalfoxstudio.maitri.notifications
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,8 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import \`in\`.digitalfoxstudio.maitri.MainActivity
-import \`in\`.digitalfoxstudio.maitri.R
+import `in`.digitalfoxstudio.maitri.MainActivity
+import `in`.digitalfoxstudio.maitri.R
 
 class MaitriFirebaseMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
@@ -25,7 +25,7 @@ class MaitriFirebaseMessagingService : FirebaseMessagingService() {
         val kind = data["type"] ?: "message"
         val isCall = kind == "incoming_call"
         val title = message.notification?.title ?: data["title"]
-            ?: if (isCall) "Incoming \${data["call_type"] ?: "voice"} call" else "Maitri"
+            ?: if (isCall) "Incoming ${data["call_type"] ?: "voice"} call" else "Maitri"
         val body = message.notification?.body ?: data["body"]
             ?: if (isCall) (data["caller_name"] ?: "Someone") + " is calling you" else "You have a new notification"
         createChannels()
