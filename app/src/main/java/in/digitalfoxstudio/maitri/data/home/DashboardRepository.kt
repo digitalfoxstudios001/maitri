@@ -67,7 +67,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     suspend fun loadFriendRequests(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray(
-            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=100",
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=100",
             session.accessToken
         ).toObjectList().onEach { row ->
             row.optJSONObject("sender")?.let { hydrateAvatar(it, session.accessToken) }
@@ -86,7 +86,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
-        getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+        getArray("profiles?select=id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
     }
     suspend fun suggestedProfiles(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray("rpc/get_suggested_friends", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
@@ -180,15 +180,17 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
     suspend fun updateProfile(
-        session: AuthSession,
-        bio: String,
-        isPrivate: Boolean,
-        language: String
+        session: AuthSession, bio: String, isPrivate: Boolean, language: String,
+        dateOfBirth: String, anniversaryDate: String, relationshipStatus: String,
+        partnerName: String, hometown: String, currentCity: String, education: String, work: String, interests: String
     ) = withContext(Dispatchers.IO) {
         val payload = JSONObject()
-            .put("bio", bio.trim().take(500))
-            .put("is_private", isPrivate)
-            .put("preferred_language", language)
+            .put("bio", bio.trim().take(500)).put("is_private", isPrivate).put("preferred_language", language)
+            .put("date_of_birth", dateOfBirth.trim().takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: JSONObject.NULL)
+            .put("anniversary_date", anniversaryDate.trim().takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: JSONObject.NULL)
+            .put("relationship_status", relationshipStatus.trim().take(40)).put("partner_name", partnerName.trim().take(100))
+            .put("hometown", hometown.trim().take(120)).put("current_city", currentCity.trim().take(120))
+            .put("education", education.trim().take(160)).put("work", work.trim().take(160)).put("interests", interests.trim().take(500))
         request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH", payload.toString(), "return=minimal")
     }
 
@@ -268,6 +270,51 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     }
 
 
+
+    suspend fun updatePost(session: AuthSession, postId: String, body: String) = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        if (postId.isBlank()) throw IOException("Post not found.")
+        if (clean.isBlank()) throw IOException("A post must contain text or an attachment.")
+        if (clean.length > 5000) throw IOException("Posts can be up to 5,000 characters.")
+        request("posts?id=eq.$postId&author_id=eq.${session.userId}", session.accessToken, "PATCH", JSONObject().put("body", clean).toString(), "return=minimal")
+    }
+
+    suspend fun deletePost(session: AuthSession, postId: String) = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) throw IOException("Post not found.")
+        val rows = getArray("post_attachments?select=storage_path&post_id=eq.$postId&owner_id=eq.${session.userId}", session.accessToken)
+        val paths = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("storage_path")?.takeIf { p -> p.isNotBlank() } }
+        if (paths.isNotEmpty()) request("post_attachments?post_id=eq.$postId&owner_id=eq.${session.userId}", session.accessToken, "DELETE")
+        request("posts?id=eq.$postId&author_id=eq.${session.userId}", session.accessToken, "DELETE")
+        if (paths.isNotEmpty()) {
+            val remove = Request.Builder().url("$base/storage/v1/object/maitri-media")
+                .addHeader("apikey", apiKey).addHeader("Authorization", "Bearer ${session.accessToken}")
+                .post(JSONObject().put("prefixes", JSONArray(paths)).toString().toRequestBody(jsonType)).build()
+            client.newCall(remove).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Post deleted, but media cleanup failed (${response.code}).")
+            }
+        }
+    }
+
+    suspend fun loadMyGallery(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
+        val postImages = getArray(
+            "post_attachments?select=id,post_id,storage_path,file_name,mime_type,created_at,post:posts!inner(author_id)&owner_id=eq.${session.userId}&post.author_id=eq.${session.userId}&order=created_at.desc&limit=500",
+            session.accessToken
+        ).toObjectList().filter { it.optString("mime_type").startsWith("image/") }.onEach { item ->
+            val path = item.optString("storage_path")
+            item.put("source", "post")
+            if (path.isNotBlank()) item.put("signed_url", signStorageObject(path, session.accessToken))
+        }
+        val chatImages = getArray(
+            "messages?select=id,media_path,file_name,media_type,created_at&sender_id=eq.${session.userId}&media_type=like.image/*&order=created_at.desc&limit=500",
+            session.accessToken
+        ).toObjectList().onEach { item ->
+            val path = item.optString("media_path")
+            item.put("source", "chat")
+            item.put("mime_type", item.optString("media_type"))
+            if (path.isNotBlank()) item.put("signed_url", signStorageObject(path, session.accessToken))
+        }
+        (postImages + chatImages).sortedByDescending { it.optString("created_at") }
+    }
 
     suspend fun setReaction(session: AuthSession, postId: String, reaction: String?) = withContext(Dispatchers.IO) {
         val existing = getArray("post_likes?select=post_id&post_id=eq.$postId&user_id=eq.${session.userId}&limit=1", session.accessToken)
@@ -382,7 +429,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     private fun ensureProfile(session: AuthSession): JSONObject {
         val existing = getArray(
-            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language,is_private,location&id=eq.${session.userId}&limit=1",
+            "profiles?select=id,username,display_name,bio,avatar_url,preferred_language,is_private,location,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests&id=eq.${session.userId}&limit=1",
             session.accessToken
         )
         val baseName = session.fullName.ifBlank { session.email.substringBefore("@") }
