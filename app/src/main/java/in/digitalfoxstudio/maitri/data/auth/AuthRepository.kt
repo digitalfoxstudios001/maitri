@@ -1,5 +1,7 @@
 package `in`.digitalfoxstudio.maitri.data.auth
 
+import android.net.Uri
+import android.util.Base64
 import `in`.digitalfoxstudio.maitri.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,33 +23,41 @@ class AuthRepository(
     private val client: OkHttpClient = OkHttpClient()
 ) {
     private val jsonType = "application/json".toMediaType()
+    private val redirectUrl = "maitri://auth/callback"
 
-    suspend fun sendEmailOtp(email: String) = withContext(Dispatchers.IO) {
+    suspend fun sendEmailSignInLink(email: String) = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("email", email)
             .put("create_user", true)
-        execute("/auth/v1/otp", payload) 
+        val encodedRedirect = Uri.encode(redirectUrl)
+        execute("/auth/v1/otp?redirect_to=$encodedRedirect", payload)
     }
 
-    suspend fun verifyEmailOtp(email: String, code: String): AuthSession =
-        withContext(Dispatchers.IO) {
-            val payload = JSONObject()
-                .put("type", "email")
-                .put("email", email)
-                .put("token", code)
-            val response = execute("/auth/v1/verify", payload)
-            val user = response.optJSONObject("user")
-            AuthSession(
-                accessToken = response.optString("access_token"),
-                refreshToken = response.optString("refresh_token"),
-                email = user?.optString("email").orEmpty().ifBlank { email },
-                userId = user?.optString("id").orEmpty()
-            ).also {
-                if (it.accessToken.isBlank() || it.refreshToken.isBlank()) {
-                    throw IOException("The verification response was incomplete. Please try again.")
-                }
-            }
-        }
+    fun sessionFromRedirect(uri: Uri?): AuthSession? {
+        if (uri == null || uri.scheme != "maitri" || uri.host != "auth") return null
+
+        val fragment = uri.encodedFragment.orEmpty().removePrefix("#")
+        val fragmentParams = Uri.parse("https://callback.invalid/?$fragment")
+        fun value(key: String): String =
+            uri.getQueryParameter(key) ?: fragmentParams.getQueryParameter(key).orEmpty()
+
+        val access = value("access_token")
+        val refresh = value("refresh_token")
+        if (access.isBlank() || refresh.isBlank()) return null
+
+        val claims = runCatching {
+            val payload = access.split(".").getOrNull(1) ?: return@runCatching JSONObject()
+            val decoded = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            JSONObject(String(decoded, Charsets.UTF_8))
+        }.getOrDefault(JSONObject())
+
+        return AuthSession(
+            accessToken = access,
+            refreshToken = refresh,
+            email = claims.optString("email"),
+            userId = claims.optString("sub")
+        )
+    }
 
     private fun execute(path: String, payload: JSONObject): JSONObject {
         val request = Request.Builder()
