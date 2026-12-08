@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import `in`.digitalfoxstudio.maitri.BuildConfig
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
 import `in`.digitalfoxstudio.maitri.data.home.DashboardSnapshot
