@@ -46,7 +46,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             runCatching { getArray(path, session.accessToken).toObjectList() }.getOrDefault(emptyList())
 
         val posts = safeRows(
-            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30"
+            "posts?select=id,author_id,body,media_path,visibility,created_at,author:profiles!posts_author_id_fkey(display_name,username,avatar_url),attachments:post_attachments!post_attachments_post_id_fkey(id,storage_path,file_name,mime_type,file_size),likes:post_likes(user_id,reaction),comments:post_comments(id,body,created_at,author:profiles!post_comments_author_id_fkey(display_name,username))&order=created_at.desc&limit=30"
         )
         val requests = safeRows(
             "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=50"
@@ -205,12 +205,15 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
 
 
-    suspend fun toggleLike(session: AuthSession, postId: String, liked: Boolean) = withContext(Dispatchers.IO) {
-        if (liked) {
-            request("post_likes?post_id=eq.$postId&user_id=eq.${session.userId}", session.accessToken, "DELETE")
+    suspend fun setReaction(session: AuthSession, postId: String, reaction: String?) = withContext(Dispatchers.IO) {
+        val existing = getArray("post_likes?select=post_id&post_id=eq.$postId&user_id=eq.\${session.userId}&limit=1", session.accessToken)
+        if (reaction == null) {
+            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.\${session.userId}", session.accessToken, "DELETE")
         } else {
-            val row = JSONObject().put("post_id", postId).put("user_id", session.userId)
-            request("post_likes", session.accessToken, "POST", row.toString(), "return=minimal")
+            if (reaction !in setOf("like", "love", "laugh", "sad", "kiss", "fire", "thumbs_up")) throw IOException("Unsupported reaction.")
+            val row = JSONObject().put("post_id", postId).put("user_id", session.userId).put("reaction", reaction)
+            if (existing.length() > 0) request("post_likes?post_id=eq.$postId&user_id=eq.\${session.userId}", session.accessToken, "PATCH", JSONObject().put("reaction", reaction).toString(), "return=minimal")
+            else request("post_likes", session.accessToken, "POST", row.toString(), "return=minimal")
         }
     }
 
