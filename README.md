@@ -1,35 +1,34 @@
-# Maitri (मैत्री)
+# Maitri
 
-Native Android community app for Buddhist friendship, culture, places and a custom calendar.
+A Buddhist community app built with native Android (Kotlin + Jetpack Compose) and Supabase.
 
-## Stack
-- Kotlin + Jetpack Compose + Material 3
-- Supabase Auth, PostgreSQL and Storage
-- Google Identity Credential Manager
-- Android 8.0+ (API 26)
+## Current development stage
 
-## Supabase project
-- URL: https://jzvatswcilqywrkmwsro.supabase.co
-- Project reference: jzvatswcilqywrkmwsro
-- Uses a publishable key only; never put a service-role key in the app.
+- Premium Hindi/English/Pāli branded sign-in screen.
+- Email one-time password (OTP) sign-in through Supabase Auth.
+- Six-digit code verification and encrypted session storage using Android Keystore.
+- Google sign-in is intentionally deferred until the email-based flow is complete.
+- Social feed, friends, messaging, Buddhist places, and the custom calendar are planned modules and are not yet complete.
 
-## Google OAuth setup
-1. Create a Google OAuth client of type Web application in Google Cloud Console.
-2. Enable Google under Supabase Authentication > Providers and configure the Web client ID and client secret.
-3. Create an Android OAuth client for package `in.digitalfoxstudio.maitri` using the SHA-1 certificate for each signing key.
-4. Add the Web client ID as the GitHub Actions repository secret `GOOGLE_WEB_CLIENT_ID`.
-5. Configure the Supabase Google provider redirect URL as specified in the Supabase dashboard.
+## Supabase email OTP setup
 
-Until the OAuth client ID and provider configuration are supplied, the login screen displays a clear setup message.
+Email authentication is enabled by default in Supabase. To send a six-digit code instead of a magic link:
+
+1. Open Supabase Dashboard → Authentication → Email Templates.
+2. Open the **Magic Link** template.
+3. Set the message body to include the OTP token variable, for example:
+
+```html
+<h2>Your Maitri verification code</h2>
+<p>Enter this one-time code in Maitri:</p>
+<h1>{{ .Token }}</h1>
+<p>If you did not request this code, you can ignore this email.</p>
+```
+
+4. Save the template. Do not share your project secret/service-role key with the app.
+
+The Android app uses the project's publishable key and calls Supabase Auth's email OTP endpoints. Supabase RLS policies remain responsible for data access.
 
 ## Build
-Requires JDK 17 and Android SDK 35:
-`gradle assembleDebug`
 
-GitHub Actions builds a debug APK on pushes, pull requests and manual dispatch.
-
-## Product scope
-Maitri is completely separate from Biz FOX ERP. Planned modules: profiles, friend requests, posts, private chat, Buddhist places and a Hindi/English/Pali Buddhist calendar. No Panchang or astrology features.
-
-
-Initial Android scaffold is committed; check the Actions tab for the CI build result.
+The GitHub Actions workflow builds a debug APK on pushes to `main` and uploads it as the `maitri-debug-apk` artifact when the build succeeds.
