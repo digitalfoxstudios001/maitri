@@ -185,7 +185,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         if (clean.isBlank() && attachmentUris.isEmpty()) throw IOException("Write something or attach a file before posting.")
         if (attachmentUris.size > 10) throw IOException("You can attach up to 10 files to one post.")
         val files = attachmentUris.map { uri ->
-            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val mime = context.contentResolver.getType(uri) ?: if (uri.scheme == "file") "image/jpeg" else "application/octet-stream"
             val allowed = setOf(
                 "image/jpeg", "image/png", "image/webp", "image/gif",
                 "video/mp4", "video/webm", "application/pdf", "text/plain",
