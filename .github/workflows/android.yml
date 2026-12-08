@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -25,6 +25,11 @@ jobs:
         name: Set up Gradle
         with:
           gradle-version: '8.9'
+      - name: Read app version
+        id: app_version
+        run: |
+          VERSION=$(grep -E 'versionName = "' app/build.gradle.kts | head -1 | cut -d '"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Print Android signing fingerprints
         run: gradle signingReport
       - name: Build debug APK
@@ -37,3 +42,12 @@ jobs:
           name: maitri-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish versioned APK release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.app_version.outputs.version }}
+          name: Maitri v${{ steps.app_version.outputs.version }}
+          body: "Maitri Android update. Install the attached APK."
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
