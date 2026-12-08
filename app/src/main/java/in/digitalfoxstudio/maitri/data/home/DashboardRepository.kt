@@ -149,7 +149,18 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         if (mime !in allowed) throw IOException("This attachment type is not supported.")
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Could not read this attachment.")
         if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) throw IOException("Attachments must be smaller than 25 MB.")
-        val path = "${session.userId}/messages/$conversationId/${UUID.randomUUID()}.${mime.substringAfter('/').substringBefore(';')}"
+        var fileName = "attachment"
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) fileName = cursor.getString(0) ?: fileName
+        }
+        val extension = when (mime) {
+            "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"
+            "video/mp4" -> "mp4"; "video/webm" -> "webm"; "application/pdf" -> "pdf"
+            "text/plain" -> "txt"; "application/msword" -> "doc"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            else -> "bin"
+        }
+        val path = "${session.userId}/messages/$conversationId/${UUID.randomUUID()}.$extension"
         val upload = Request.Builder().url("$base/storage/v1/object/maitri-media/$path")
             .addHeader("apikey", apiKey).addHeader("Authorization", "Bearer ${session.accessToken}")
             .addHeader("Content-Type", mime).addHeader("x-upsert", "false")
@@ -159,7 +170,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         }
         val payload = JSONObject().put("conversation_id", conversationId)
             .put("sender_id", session.userId).put("body", body.trim())
-            .put("media_path", path).put("media_type", mime).put("file_name", uri.lastPathSegment ?: "attachment")
+            .put("media_path", path).put("media_type", mime).put("file_name", fileName.take(180))
         request("messages", session.accessToken, "POST", payload.toString(), "return=minimal")
     }
 
