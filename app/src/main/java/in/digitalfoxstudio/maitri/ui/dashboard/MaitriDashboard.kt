@@ -748,7 +748,13 @@ private fun PublicProfileDialog(profile: JSONObject, session: AuthSession, repos
             Text(profile.optString("bio"), color = Navy)
             message?.let { Text(it, color = Green) }
         } },
-        confirmButton = { TextButton(enabled = !busy, onClick = { busy = true; scope.launch { runCatching { repository.sendFriendRequest(session, profile.optString("id")) }.onSuccess { message = "Friend request sent." }.onFailure { message = it.message }; busy = false } }) { Text(if (busy) "Sending…" else "Add friend") } },
+        confirmButton = {
+            if (profile.optString("id") == session.userId) {
+                TextButton(onClick = onClose) { Text("Your profile") }
+            } else {
+                TextButton(enabled = !busy, onClick = { busy = true; scope.launch { runCatching { repository.sendFriendRequest(session, profile.optString("id")) }.onSuccess { message = "Friend request sent." }.onFailure { message = it.message }; busy = false } }) { Text(if (busy) "Sending…" else "Add friend") }
+            }
+        },
         dismissButton = { TextButton(onClick = onClose) { Text("Close") } }, containerColor = Cream)
 }
 
