@@ -86,7 +86,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
     suspend fun searchProfiles(session: AuthSession, query: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.trim().removePrefix("@"), "UTF-8")
         if (query.trim().removePrefix("@").length < 2) return@withContext emptyList()
-        getArray("profiles?select=id,username,display_name,bio,avatar_url&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
+        getArray("profiles?select=id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests&or=(display_name.ilike.*$term*,username.ilike.*$term*)&id=neq.${session.userId}&limit=30", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
     }
     suspend fun suggestedProfiles(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray("rpc/get_suggested_friends", session.accessToken).toObjectList().also { rows -> rows.forEach { hydrateAvatar(it, session.accessToken) } }
@@ -292,6 +292,16 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             client.newCall(remove).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Post deleted, but media cleanup failed (${response.code}).")
             }
+        }
+    }
+
+    suspend fun loadMyGallery(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
+        getArray(
+            "post_attachments?select=id,post_id,storage_path,file_name,mime_type,created_at,post:posts!inner(author_id)&owner_id=eq.${session.userId}&post.author_id=eq.${session.userId}&order=created_at.desc&limit=500",
+            session.accessToken
+        ).toObjectList().filter { it.optString("mime_type").startsWith("image/") }.onEach { item ->
+            val path = item.optString("storage_path")
+            if (path.isNotBlank()) item.put("signed_url", signStorageObject(path, session.accessToken))
         }
     }
 
