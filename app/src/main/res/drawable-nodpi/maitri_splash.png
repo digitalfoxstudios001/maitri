@@ -1,0 +1,9 @@
+@Composable
+private fun MaitriSplashScreen() {
+    Image(
+        painter = painterResource(R.drawable.maitri_splash),
+        contentDescription = "Maitri splash screen",
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop
+    )
+}
