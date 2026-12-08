@@ -1,5 +1,7 @@
 package `in`.digitalfoxstudio.maitri.ui.dashboard
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -25,7 +28,11 @@ import androidx.compose.ui.unit.sp
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.home.DashboardRepository
 import `in`.digitalfoxstudio.maitri.data.home.DashboardSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 
 private val Navy = Color(0xFF102B52)
@@ -45,6 +52,57 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
     var showComposer by remember { mutableStateOf(false) }
     var postText by remember { mutableStateOf("") }
     var posting by remember { mutableStateOf(false) }
+    var updateDialog by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    fun checkForUpdates() {
+        scope.launch {
+            updateChecking = true
+            updateError = null
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val request = Request.Builder()
+                        .url("https://api.github.com/repos/digitalfoxstudios001/maitri/releases/latest")
+                        .header("Accept", "application/vnd.github+json")
+                        .header("X-GitHub-Api-Version", "2022-11-28")
+                        .build()
+                    OkHttpClient().newCall(request).execute().use { response ->
+                        if (response.code == 404) return@withContext null
+                        if (!response.isSuccessful) throw IllegalStateException("Update check failed (HTTP ${response.code}).")
+                        val json = JSONObject(response.body?.string() ?: "{}")
+                        val assets = json.optJSONArray("assets")
+                        var apkUrl: String? = null
+                        if (assets != null) {
+                            for (i in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(i) ?: continue
+                                if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
+                                    apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                                    break
+                                }
+                            }
+                        }
+                        UpdateInfo(
+                            version = json.optString("tag_name").removePrefix("v"),
+                            title = json.optString("name").ifBlank { "Maitri update" },
+                            notes = json.optString("body").ifBlank { "This release includes improvements and fixes." },
+                            downloadUrl = apkUrl,
+                            releaseUrl = json.optString("html_url")
+                        )
+                    }
+                }
+            }
+            result.onSuccess { info ->
+                updateInfo = info
+                if (info == null) updateError = "No published update is available yet."
+                else if (!isNewerVersion(info.version, BuildConfig.VERSION_NAME)) updateError = "You're using the latest published version."
+            }.onFailure { updateError = it.message ?: "Could not check for updates." }
+            updateChecking = false
+            updateDialog = true
+        }
+    }
 
     fun reload() {
         scope.launch {
@@ -57,6 +115,44 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
         }
     }
     LaunchedEffect(session.userId) { reload() }
+
+    if (updateDialog) {
+        val info = updateInfo
+        AlertDialog(
+            onDismissRequest = { if (!updateChecking) updateDialog = false },
+            title = { Text("Maitri app updates", color = Navy, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (updateChecking) {
+                        CircularProgressIndicator(color = Navy)
+                        Text("Checking GitHub for a new version…")
+                    } else if (info != null && isNewerVersion(info.version, BuildConfig.VERSION_NAME)) {
+                        Text("Version ${info.version} is available.", color = Green, fontWeight = FontWeight.SemiBold)
+                        Text(info.title, color = Navy, fontWeight = FontWeight.Bold)
+                        Text(info.notes.take(1200), color = Muted, fontSize = 13.sp)
+                        if (info.downloadUrl == null) Text("APK not attached to this release yet.", color = Muted, fontSize = 12.sp)
+                    } else {
+                        Text(updateError ?: "You're using Maitri ${BuildConfig.VERSION_NAME}.")
+                        Text("Installed version: ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                if (info != null && isNewerVersion(info.version, BuildConfig.VERSION_NAME) && info.downloadUrl != null) {
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)))
+                        updateDialog = false
+                    }) { Text("Download APK") }
+                } else {
+                    TextButton(onClick = { updateDialog = false }) { Text("Close") }
+                }
+            },
+            dismissButton = {
+                if (!updateChecking) TextButton(onClick = { checkForUpdates() }) { Text("Check again") }
+            },
+            containerColor = Cream
+        )
+    }
 
     if (showComposer) {
         AlertDialog(
@@ -133,7 +229,9 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
                     5 -> "My profile"
                     else -> "Maitri community"
                 },
-                onRefresh = { reload() }
+                onRefresh = { reload() },
+                onCheckUpdates = { checkForUpdates() },
+                updateChecking = updateChecking
             )
             if (loading && snapshot == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -174,7 +272,12 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository) {
 }
 
 @Composable
-private fun DashboardHeader(title: String, onRefresh: () -> Unit) {
+private fun DashboardHeader(
+    title: String,
+    onRefresh: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    updateChecking: Boolean
+) {
     Row(
         Modifier.fillMaxWidth().background(
             Brush.horizontalGradient(listOf(Navy, Blue))
@@ -190,6 +293,13 @@ private fun DashboardHeader(title: String, onRefresh: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("मैत्री  MAITRI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(title, color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
+        }
+        IconButton(onClick = onCheckUpdates, enabled = !updateChecking) {
+            if (updateChecking) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Gold, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.SystemUpdateAlt, "Check for app updates", tint = Gold)
+            }
         }
         IconButton(onClick = onRefresh) {
             Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
@@ -548,3 +658,22 @@ private fun EmptyCard(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
     }
 }
 
+private data class UpdateInfo(
+    val version: String,
+    val title: String,
+    val notes: String,
+    val downloadUrl: String?,
+    val releaseUrl: String
+)
+
+private fun isNewerVersion(remote: String, installed: String): Boolean {
+    fun parts(value: String) = value.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+    val a = parts(remote)
+    val b = parts(installed)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val left = a.getOrElse(i) { 0 }
+        val right = b.getOrElse(i) { 0 }
+        if (left != right) return left > right
+    }
+    return false
+}
