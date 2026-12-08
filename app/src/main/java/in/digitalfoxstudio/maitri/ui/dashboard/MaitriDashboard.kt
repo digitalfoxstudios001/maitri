@@ -87,11 +87,13 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var activeCall by remember { mutableStateOf<JSONObject?>(null) }
     var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
     val callSignaling = remember { CallSignalingRepository() }
+    val currentActiveCall by rememberUpdatedState(activeCall)
+    val currentIncomingCall by rememberUpdatedState(incomingCall)
     val context = LocalContext.current
 
     LaunchedEffect(session.userId) {
         while (true) {
-            if (activeCall == null && incomingCall == null) {
+            if (currentActiveCall == null && currentIncomingCall == null) {
                 runCatching { callSignaling.incomingCalls(session).firstOrNull() }
                     .onSuccess { if (it != null) incomingCall = it }
             }
