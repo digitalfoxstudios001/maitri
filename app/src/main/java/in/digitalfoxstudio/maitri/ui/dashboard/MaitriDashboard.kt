@@ -1348,6 +1348,14 @@ private fun ProfileContent(
     var education by remember(profile.optString("education")) { mutableStateOf(profile.optString("education")) }
     var work by remember(profile.optString("work")) { mutableStateOf(profile.optString("work")) }
     var interests by remember(profile.optString("interests")) { mutableStateOf(profile.optString("interests")) }
+    var showDateOfBirth by remember(profile.optBoolean("show_date_of_birth")) { mutableStateOf(profile.optBoolean("show_date_of_birth")) }
+    var showAnniversaryDate by remember(profile.optBoolean("show_anniversary_date")) { mutableStateOf(profile.optBoolean("show_anniversary_date")) }
+    var showRelationshipStatus by remember(profile.optBoolean("show_relationship_status")) { mutableStateOf(profile.optBoolean("show_relationship_status")) }
+    var showHometown by remember(profile.optBoolean("show_hometown")) { mutableStateOf(profile.optBoolean("show_hometown")) }
+    var showCurrentCity by remember(profile.optBoolean("show_current_city")) { mutableStateOf(profile.optBoolean("show_current_city")) }
+    var showEducation by remember(profile.optBoolean("show_education")) { mutableStateOf(profile.optBoolean("show_education")) }
+    var showWork by remember(profile.optBoolean("show_work")) { mutableStateOf(profile.optBoolean("show_work")) }
+    var showInterests by remember(profile.optBoolean("show_interests")) { mutableStateOf(profile.optBoolean("show_interests")) }
     var galleryImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var galleryPreview by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -1429,6 +1437,22 @@ private fun ProfileContent(
                     OutlinedTextField(education, { education = it.take(160) }, label = { Text("Education") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(work, { work = it.take(160) }, label = { Text("Work") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(interests, { interests = it.take(500) }, label = { Text("Interests and hobbies") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3)
+                    Text("Choose which details friends and other members can see", color = Navy, fontWeight = FontWeight.SemiBold)
+                    listOf(
+                        "Show date of birth" to (showDateOfBirth to { value: Boolean -> showDateOfBirth = value }),
+                        "Show anniversary" to (showAnniversaryDate to { value: Boolean -> showAnniversaryDate = value }),
+                        "Show relationship" to (showRelationshipStatus to { value: Boolean -> showRelationshipStatus = value }),
+                        "Show hometown" to (showHometown to { value: Boolean -> showHometown = value }),
+                        "Show current city" to (showCurrentCity to { value: Boolean -> showCurrentCity = value }),
+                        "Show education" to (showEducation to { value: Boolean -> showEducation = value }),
+                        "Show work" to (showWork to { value: Boolean -> showWork = value }),
+                        "Show interests" to (showInterests to { value: Boolean -> showInterests = value })
+                    ).forEach { (label, setting) ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, color = Navy, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            Switch(checked = setting.first, onCheckedChange = setting.second)
+                        }
+                    }
                     Text("Dates use YYYY-MM-DD. Leave a date blank if you do not want to share it.", color = Muted, fontSize = 10.sp)
                     Text("Time zone", color = Navy, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -1449,7 +1473,7 @@ private fun ProfileContent(
                 TextButton(enabled = !saving, onClick = {
                     saving = true
                     scope.launch {
-                        runCatching { repository.updateProfile(session, bio, privateProfile, language, dateOfBirth, anniversaryDate, relationshipStatus, partnerName, hometown, currentCity, education, work, interests) }
+                        runCatching { repository.updateProfile(session, bio, privateProfile, language, dateOfBirth, anniversaryDate, relationshipStatus, partnerName, hometown, currentCity, education, work, interests, showDateOfBirth, showAnniversaryDate, showRelationshipStatus, showHometown, showCurrentCity, showEducation, showWork, showInterests) }
                             .onSuccess { message = "Profile settings saved."; showSettings = false; onRefresh() }
                             .onFailure { message = it.message ?: "Could not save profile settings." }
                         saving = false
