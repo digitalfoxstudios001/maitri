@@ -1,6 +1,12 @@
 package `in`.digitalfoxstudio.maitri.data.auth
 
 import `in`.digitalfoxstudio.maitri.BuildConfig
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
+import java.security.MessageDigest
+import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,7 +23,41 @@ data class AuthSession(
     val userId: String
 )
 
-class AuthRepository(private val client: OkHttpClient = OkHttpClient()) {
+class AuthRepository(
+    private val context: Context,
+    private val client: OkHttpClient = OkHttpClient()
+) {
+    private val oauthPrefs = context.getSharedPreferences("maitri_oauth", Context.MODE_PRIVATE)
+    private val redirectUri = "in.digitalfoxstudio.maitri://login-callback"
+
+    fun startGoogleSignIn(activity: Context) {
+        val random = ByteArray(64).also { SecureRandom().nextBytes(it) }
+        val verifier = Base64.encodeToString(random, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val challenge = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        oauthPrefs.edit().putString("verifier", verifier).apply()
+        val authorizeUrl = Uri.parse(BuildConfig.SUPABASE_URL + "/auth/v1/authorize")
+            .buildUpon()
+            .appendQueryParameter("provider", "google")
+            .appendQueryParameter("redirect_to", redirectUri)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "s256")
+            .build()
+        activity.startActivity(Intent(Intent.ACTION_VIEW, authorizeUrl))
+    }
+
+    suspend fun exchangeGoogleCode(code: String): AuthSession = withContext(Dispatchers.IO) {
+        val verifier = oauthPrefs.getString("verifier", null)
+            ?: throw IOException("Google sign-in expired. Please try again.")
+        val result = execute(
+            "/auth/v1/token?grant_type=pkce",
+            JSONObject().put("auth_code", code).put("code_verifier", verifier)
+        )
+        oauthPrefs.edit().remove("verifier").apply()
+        sessionFrom(result, "")
+    }
     private val jsonType = "application/json".toMediaType()
 
     suspend fun signUp(identifier: String, password: String, usePhone: Boolean): AuthSession =
