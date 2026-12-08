@@ -14,6 +14,10 @@ import android.location.Location
 import android.location.LocationManager
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlinx.coroutines.delay
+import java.time.format.DateTimeFormatter
+import java.time.ZoneId
+import java.time.Instant
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -489,6 +493,13 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val currentUserId = session.userId
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            clockNow = System.currentTimeMillis()
+        }
+    }
     val likes = post.optJSONArray("likes")
     val initialLiked = (0 until (likes?.length() ?: 0)).any { likes?.optJSONObject(it)?.optString("user_id") == currentUserId }
     var liked by remember(post.optString("id")) { mutableStateOf(initialLiked) }
@@ -526,7 +537,11 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(name, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(post.optString("created_at").take(10), color = Muted, fontSize = 10.sp)
+                    Text(
+                        formatSocialTimestamp(post.optString("created_at"), clockNow),
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
                 }
             }
             val body = post.optString("body")
@@ -684,20 +699,84 @@ private fun RequestCard(item: JSONObject, subtitle: String) {
 
 @Composable
 private fun ChatsContent(conversations: List<JSONObject>) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionHeading("Private conversations", "Your chats stay between conversation members") }
+    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            clockNow = System.currentTimeMillis()
+        }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionHeading("Your conversations", "Private spaces for meaningful connections")
+                Text("Stay close to the people who matter.", color = Muted, fontSize = 12.sp)
+            }
+        }
         if (conversations.isEmpty()) {
-            item { EmptyCard(Icons.Default.Forum, "No conversations yet", "When you connect with friends and start a conversation, it will appear here.") }
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(2.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Surface(shape = CircleShape, color = Gold.copy(alpha = .18f), modifier = Modifier.size(64.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Forum, null, tint = Navy, modifier = Modifier.size(30.dp))
+                            }
+                        }
+                        Text("Your chats start here", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(
+                            "When you connect with friends and start a conversation, it will appear here.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                }
+            }
         }
         items(conversations, key = { it.optString("conversation_id") }) { row ->
             val conversation = row.optJSONObject("conversations")
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AccountCircle, null, tint = Gold, modifier = Modifier.size(36.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(conversation?.optString("title").orEmpty().ifBlank { "Private chat" }, color = Navy, fontWeight = FontWeight.SemiBold)
-                        Text("Conversation", color = Muted, fontSize = 11.sp)
+            val title = conversation?.optString("title").orEmpty().ifBlank { "Private chat" }
+            val createdAt = conversation?.optString("created_at").orEmpty()
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { },
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Brush.linearGradient(listOf(Navy, Blue)).let { Color(0xFFE8EDF5) },
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Forum, null, tint = Navy, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(title, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (conversation?.optBoolean("is_group") == true) "Group conversation" else "Private conversation",
+                            color = Muted, fontSize = 11.sp
+                        )
+                        Text(
+                            "Started " + formatSocialTimestamp(createdAt, clockNow),
+                            color = Blue, fontSize = 10.sp, fontWeight = FontWeight.Medium
+                        )
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
@@ -1168,6 +1247,28 @@ private data class UpdateInfo(
     val downloadUrl: String?,
     val releaseUrl: String
 )
+
+
+private fun formatSocialTimestamp(raw: String, nowMillis: Long = System.currentTimeMillis()): String {
+    if (raw.isBlank() || raw == "null") return "Time unavailable"
+    return runCatching {
+        val instant = Instant.parse(raw)
+        val elapsedSeconds = ((nowMillis - instant.toEpochMilli()) / 1000L).coerceAtLeast(0L)
+        when {
+            elapsedSeconds < 60L -> "Just now"
+            elapsedSeconds < 3600L -> {
+                val minutes = (elapsedSeconds / 60L).toInt()
+                "$minutes minute" + if (minutes == 1) " ago" else "s ago"
+            }
+            elapsedSeconds < 86400L -> {
+                val hours = (elapsedSeconds / 3600L).toInt()
+                "$hours hour" + if (hours == 1) " ago" else "s ago"
+            }
+            else -> DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.getDefault())
+                .withZone(ZoneId.systemDefault()).format(instant)
+        }
+    }.getOrElse { raw.take(16).replace("T", " ") }
+}
 
 private fun isNewerVersion(remote: String, installed: String): Boolean {
     fun parts(value: String) = value.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
