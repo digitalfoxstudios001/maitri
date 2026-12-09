@@ -147,32 +147,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MaitriSplashScreen() {
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF4520B5), Color(0xFF7928D1), Color(0xFFEA69B5)))
-        ),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-                modifier = Modifier.size(112.dp),
-                shape = CircleShape,
-                color = Gold.copy(alpha = .16f),
-                border = BorderStroke(1.dp, Gold.copy(alpha = .8f))
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Image(painter = painterResource(id = R.drawable.launcher_lotus_foreground), contentDescription = "Maitri lotus logo", modifier = Modifier.padding(12.dp))
-                }
-            }
-            Spacer(Modifier.height(22.dp))
-            Text("मैत्री", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-            Text("MAITRI", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
-            Spacer(Modifier.height(12.dp))
-            Text("Connect • Share • Belong", color = Color.White.copy(alpha = .92f), fontSize = 14.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(30.dp))
-            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Gold, strokeWidth = 2.dp)
-            Spacer(Modifier.height(18.dp))
-            Text("Digital FOX Studio", color = Color.White.copy(alpha = .68f), fontSize = 11.sp)
-        }
+        Image(
+            painter = painterResource(id = R.drawable.maitri_splash),
+            contentDescription = "Maitri splash screen",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+        )
     }
 }
 
