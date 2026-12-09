@@ -35,11 +35,11 @@ import `in`.digitalfoxstudio.maitri.notifications.PushTokenRegistrar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-private val Midnight = Color(0xFF4923B8)
-private val DeepBlue = Color(0xFF7929D2)
-private val Gold = Color(0xFFF06AAE)
-private val Cream = Color(0xFFF8F5FF)
-private val Ink = Color(0xFF2D2148)
+private val Midnight = Color(0xFF24483F)
+private val DeepBlue = Color(0xFF527B6A)
+private val Gold = Color(0xFFC58A45)
+private val Cream = Color(0xFFFAF7F0)
+private val Ink = Color(0xFF293B34)
 
 class MainActivity : ComponentActivity() {
     private val auth by lazy { AuthRepository(this) }
@@ -170,7 +170,7 @@ private fun MaitriGoogleLogin(
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFFF7F2FF), Color(0xFFFFF4FA)))
+            Brush.verticalGradient(listOf(Color(0xFFFAF7F0), Color(0xFFF0F3EA)))
         )
     ) {
         Column(
@@ -201,7 +201,7 @@ private fun MaitriGoogleLogin(
             Spacer(Modifier.height(34.dp))
             Surface(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-                color = Cream, shadowElevation = 14.dp
+                color = Color.White, shadowElevation = 10.dp
             ) {
                 Column(
                     Modifier.padding(horizontal = 24.dp, vertical = 30.dp),
