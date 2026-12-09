@@ -71,12 +71,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
-private val Navy = Color(0xFF4923B8)
-private val Blue = Color(0xFF7929D2)
-private val Gold = Color(0xFFF06AAE)
-private val Cream = Color(0xFFF8F5FF)
-private val Muted = Color(0xFF77718C)
-private val Green = Color(0xFF299B70)
+private val Navy = Color(0xFF24483F)
+private val Blue = Color(0xFF527B6A)
+private val Gold = Color(0xFFC58A45)
+private val Cream = Color(0xFFFAF7F0)
+private val Muted = Color(0xFF7D8278)
+private val Green = Color(0xFF367A5D)
 
 @Composable
 fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLogout: () -> Unit) {
@@ -471,7 +471,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     Scaffold(
         containerColor = Cream,
         bottomBar = {
-            NavigationBar(containerColor = Color.White, tonalElevation = 10.dp) {
+            NavigationBar(containerColor = Color(0xFFFFFEFB), tonalElevation = 2.dp) {
                 val destinations = listOf(
                     Triple("Home", Icons.Default.Home, 0),
                     Triple("Friends", Icons.Default.Groups, 1),
@@ -487,7 +487,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             icon = {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color(0xFF6B2BCB),
+                                    color = Navy,
                                     shadowElevation = 5.dp,
                                     modifier = Modifier.size(48.dp)
                                 ) {
@@ -508,7 +508,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Navy,
                                 selectedTextColor = Navy,
-                                indicatorColor = Color(0xFFEDE4FF),
+                                indicatorColor = Color(0xFFE6EEE6),
                                 unselectedIconColor = Muted
                             )
                         )
@@ -625,33 +625,38 @@ private fun DashboardHeader(
     onCheckUpdates: () -> Unit,
     updateChecking: Boolean
 ) {
-    Row(
-        Modifier.fillMaxWidth().background(
-            Brush.horizontalGradient(listOf(Navy, Blue))
-        ).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFFFFFEFB),
+        shadowElevation = 1.dp
     ) {
-        Surface(shape = CircleShape, color = Color.White.copy(alpha = .16f), modifier = Modifier.size(42.dp)) {
-            Image(
-                painter = painterResource(id = R.drawable.launcher_lotus_foreground),
-                contentDescription = "Maitri lotus logo",
-                modifier = Modifier.padding(5.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("मैत्री  MAITRI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text(title, color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
-        }
-        IconButton(onClick = onCheckUpdates, enabled = !updateChecking) {
-            if (updateChecking) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = Gold, strokeWidth = 2.dp)
-            } else {
-                Icon(Icons.Default.SystemUpdateAlt, "Check for app updates", tint = Gold)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(15.dp),
+                color = Color(0xFFEAF0E8),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.launcher_lotus_foreground),
+                    contentDescription = "Maitri lotus logo",
+                    modifier = Modifier.padding(5.dp)
+                )
             }
-        }
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Default.Refresh, "Refresh", tint = Color.White)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("मैत्री  MAITRI", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = .2.sp)
+                Text(title, color = Muted, fontSize = 11.sp)
+            }
+            IconButton(onClick = onCheckUpdates, enabled = !updateChecking) {
+                if (updateChecking) CircularProgressIndicator(Modifier.size(19.dp), color = Gold, strokeWidth = 2.dp)
+                else Icon(Icons.Default.SystemUpdateAlt, "Check for app updates", tint = Muted)
+            }
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, "Refresh", tint = Navy)
+            }
         }
     }
 }
@@ -672,10 +677,21 @@ private fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("नमो बुद्धाय 🙏", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Your community", color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Connect with friends and share your moments.", color = Muted, fontSize = 12.sp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                color = Navy
+            ) {
+                Box(
+                    Modifier.background(Brush.linearGradient(listOf(Color(0xFF24483F), Color(0xFF527B6A))))
+                        .padding(horizontal = 20.dp, vertical = 22.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("नमो बुद्धाय  🙏", color = Color(0xFFE8C58E), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
+                        Text("A little more kindness.\nA little more connection.", color = Color.White, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Your Maitri community is here.", color = Color.White.copy(alpha = .78f), fontSize = 12.sp)
+                    }
+                }
             }
         }
         item {
@@ -784,7 +800,7 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
     val imagePagerState = rememberPagerState(pageCount = { imageAttachments.size })
     val textOnly = (attachments == null || attachments.length() == 0) && body.isNotBlank()
     val variant = post.optString("id").hashCode().ushr(1) % 3
-    val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF1EAFE); else -> Color(0xFFFFF0F7) }
+    val paper = when (variant) { 0 -> Color.White; 1 -> Color(0xFFF1F4EC); else -> Color(0xFFFAF0E4) }
     val reactionOptions = listOf("👍" to "thumbs_up", "❤️" to "love", "😂" to "laugh", "😭" to "sad", "😘" to "kiss", "🔥" to "fire")
     val reactionEmoji = reactionOptions.firstOrNull { it.second == selectedReaction }?.first ?: "☺"
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (textOnly) 25.dp else 20.dp), colors = CardDefaults.cardColors(containerColor = paper), elevation = CardDefaults.cardElevation(1.dp)) {
@@ -815,8 +831,8 @@ private fun PostCard(post: JSONObject, session: AuthSession, currentProfile: JSO
             if (body.isNotBlank()) {
                 if (textOnly) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp)) {
-                        if (variant == 1) Text("✦  A THOUGHT TO SHARE", color = Color(0xFF8152C9), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        if (variant == 2) Text("A LITTLE MOMENT", color = Color(0xFFC35A91), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        if (variant == 1) Text("✦  A THOUGHT TO SHARE", color = Color(0xFF527B6A), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        if (variant == 2) Text("A LITTLE MOMENT", color = Color(0xFFB47B4C), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text(body, color = Color(0xFF26364A), fontSize = if (body.length < 100) 21.sp else 16.sp, lineHeight = if (body.length < 100) 29.sp else 24.sp, fontWeight = if (body.length < 100) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(top = 5.dp, bottom = 17.dp))
                     }
                 } else Text(body, color = Color(0xFF26364A), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 17.dp, vertical = 7.dp))
