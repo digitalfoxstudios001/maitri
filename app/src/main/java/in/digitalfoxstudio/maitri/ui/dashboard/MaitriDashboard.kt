@@ -1717,7 +1717,7 @@ private data class UpdateInfo(
 private fun formatSocialTimestamp(raw: String, nowMillis: Long = System.currentTimeMillis()): String {
     if (raw.isBlank() || raw == "null") return "Time unavailable"
     return runCatching {
-        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss", Locale.getDefault())
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm", Locale.getDefault())
             .withZone(ZoneId.systemDefault()).format(Instant.parse(raw))
     }.getOrElse { raw.take(19).replace("T", " ") }
 }
