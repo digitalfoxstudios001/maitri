@@ -2,6 +2,8 @@ package `in`.digitalfoxstudio.maitri.ui.calls
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,7 +29,9 @@ import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.calls.CallSignalingRepository
 import `in`.digitalfoxstudio.maitri.data.calls.PeerCallEngine
 import `in`.digitalfoxstudio.maitri.notifications.PushDispatchRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.webrtc.IceCandidate
@@ -48,6 +52,7 @@ fun PeerCallScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signaling = remember { CallSignalingRepository() }
     var permissionReady by remember { mutableStateOf(false) }
     var callId by remember { mutableStateOf(incomingCallId.orEmpty()) }
@@ -76,31 +81,37 @@ fun PeerCallScreen(
     LaunchedEffect(permissionReady) {
         if (!permissionReady || engine != null) return@LaunchedEffect
         try {
-            val media = PeerCallEngine(
-                context = context,
-                videoEnabled = callType == "video",
-                onLocalIceCandidate = { candidate ->
-                    if (callId.isBlank()) pendingIce.add(candidate)
-                    else scope.launch {
-                        runCatching {
-                            signaling.addIceCandidate(session, callId, JSONObject()
-                                .put("candidate", candidate.sdp)
-                                .put("sdp_mid", candidate.sdpMid)
-                                .put("sdp_mline_index", candidate.sdpMLineIndex))
+            val media = withContext(Dispatchers.IO) {
+                PeerCallEngine(
+                    context = context.applicationContext,
+                    videoEnabled = callType == "video",
+                    onLocalIceCandidate = { candidate ->
+                        mainHandler.post {
+                            if (callId.isBlank()) pendingIce.add(candidate)
+                            else scope.launch {
+                                runCatching {
+                                    signaling.addIceCandidate(session, callId, JSONObject()
+                                        .put("candidate", candidate.sdp)
+                                        .put("sdp_mid", candidate.sdpMid)
+                                        .put("sdp_mline_index", candidate.sdpMLineIndex))
+                                }
+                            }
+                        }
+                    },
+                    onRemoteVideoTrack = { track -> mainHandler.post { remoteVideo = track } },
+                    onConnectionState = { state ->
+                        mainHandler.post {
+                            status = when (state) {
+                                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Connected"
+                                PeerConnection.IceConnectionState.DISCONNECTED -> "Connection interrupted…"
+                                PeerConnection.IceConnectionState.FAILED -> "Could not connect. A TURN relay may be required on this network."
+                                PeerConnection.IceConnectionState.CLOSED -> "Call ended"
+                                else -> "Connecting…"
+                            }
                         }
                     }
-                },
-                onRemoteVideoTrack = { remoteVideo = it },
-                onConnectionState = { state ->
-                    status = when (state) {
-                        PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Connected"
-                        PeerConnection.IceConnectionState.DISCONNECTED -> "Connection interrupted…"
-                        PeerConnection.IceConnectionState.FAILED -> "Could not connect. This network may require a TURN relay."
-                        PeerConnection.IceConnectionState.CLOSED -> "Call ended"
-                        else -> "Connecting…"
-                    }
-                }
-            )
+                )
+            }
             engine = media
             localVideo = media.localVideoTrack
             if (incomingCallId != null) {
@@ -178,7 +189,12 @@ fun PeerCallScreen(
     }
 
     DisposableEffect(engine) {
-        onDispose { runCatching { engine?.close() } }
+        onDispose {
+            val activeEngine = engine
+            if (activeEngine != null) {
+                scope.launch(Dispatchers.IO) { runCatching { activeEngine.close() } }
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize().background(CallNavy), horizontalAlignment = Alignment.CenterHorizontally) {
