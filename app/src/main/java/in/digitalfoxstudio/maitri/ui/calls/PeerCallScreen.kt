@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import `in`.digitalfoxstudio.maitri.BuildConfig
 import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.calls.CallSignalingRepository
 import `in`.digitalfoxstudio.maitri.data.calls.PeerCallEngine
@@ -36,10 +37,51 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import org.json.JSONArray
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.webrtc.IceCandidate
 import org.webrtc.PeerConnection
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+
+
+private fun fetchMeteredIceServers(): List<PeerConnection.IceServer> {
+    val apiKey = BuildConfig.METERED_CREDENTIAL_API_KEY
+    check(apiKey.isNotBlank()) { "Call relay is not configured yet." }
+    val url = "https://maitri.metered.live/api/v1/turn/credentials?apiKey=$apiKey"
+    val request = Request.Builder().url(url).get().build()
+    val response = OkHttpClient().newCall(request).execute()
+    val body = response.use {
+        check(it.isSuccessful) { "Could not load call relay credentials (HTTP ${it.code})." }
+        it.body?.string() ?: error("Call relay returned an empty response.")
+    }
+    val entries = JSONArray(body)
+    val result = mutableListOf<PeerConnection.IceServer>()
+    var hasTurnRelay = false
+    for (index in 0 until entries.length()) {
+        val entry = entries.optJSONObject(index) ?: continue
+        val urlsValue = entry.opt("urls")
+        val urls = when (urlsValue) {
+            is String -> listOf(urlsValue)
+            is JSONArray -> (0 until urlsValue.length()).mapNotNull { urlsValue.optString(it).takeIf(String::isNotBlank) }
+            else -> emptyList()
+        }
+        for (iceUrl in urls) {
+            val builder = PeerConnection.IceServer.builder(iceUrl)
+            val username = entry.optString("username")
+            val credential = entry.optString("credential")
+            if (username.isNotBlank() && username != "null") builder.setUsername(username)
+            if (credential.isNotBlank() && credential != "null") builder.setPassword(credential)
+            result += builder.createIceServer()
+            if (iceUrl.startsWith("turn:", ignoreCase = true) || iceUrl.startsWith("turns:", ignoreCase = true)) {
+                hasTurnRelay = true
+            }
+        }
+    }
+    check(result.isNotEmpty() && hasTurnRelay) { "Metered did not return a TURN relay. Check the credential's relay configuration." }
+    return result
+}
 
 private val CallNavy = Color(0xFF102B52)
 
@@ -83,10 +125,13 @@ fun PeerCallScreen(
     LaunchedEffect(permissionReady) {
         if (!permissionReady || engine != null) return@LaunchedEffect
         try {
+            status = "Preparing secure relay…"
             val media = withContext(Dispatchers.IO) {
+                val iceServers = fetchMeteredIceServers()
                 PeerCallEngine(
                     context = context.applicationContext,
                     videoEnabled = callType == "video",
+                    iceServers = iceServers,
                     onLocalIceCandidate = { candidate ->
                         mainHandler.post {
                             if (callId.isBlank()) pendingIce.add(candidate)
