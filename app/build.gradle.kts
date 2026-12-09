@@ -7,6 +7,7 @@ plugins {
 
 val supabaseUrl = "https://jzvatswcilqywrkmwsro.supabase.co"
 val supabasePublishableKey = "sb_publishable_eN8mKDzPLVymcYHlrk93aA_0cJlDJaC"
+val meteredCredentialApiKey = "932533e08c4fdb03027e060f"
 
 android {
     namespace = "in.digitalfoxstudio.maitri"
@@ -21,6 +22,7 @@ android {
         versionName = "0.4.5"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
+        buildConfigField("String", "METERED_CREDENTIAL_API_KEY", "\"$meteredCredentialApiKey\"")
     }
 
     signingConfigs {
