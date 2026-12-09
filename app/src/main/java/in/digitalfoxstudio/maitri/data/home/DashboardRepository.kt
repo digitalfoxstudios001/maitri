@@ -67,7 +67,7 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
 
     suspend fun loadFriendRequests(session: AuthSession): List<JSONObject> = withContext(Dispatchers.IO) {
         getArray(
-            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=100",
+            "friend_requests?select=id,sender_id,receiver_id,status,created_at,sender:profiles!friend_requests_sender_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,timezone_name,receive_birthday_greetings,receive_anniversary_greetings,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests),receiver:profiles!friend_requests_receiver_id_fkey(id,username,display_name,bio,avatar_url,date_of_birth,anniversary_date,relationship_status,partner_name,hometown,current_city,education,work,interests,show_date_of_birth,show_anniversary_date,show_relationship_status,show_hometown,show_current_city,show_education,show_work,show_interests)&or=(sender_id.eq.${session.userId},receiver_id.eq.${session.userId})&order=created_at.desc&limit=100",
             session.accessToken
         ).toObjectList().onEach { row ->
             row.optJSONObject("sender")?.let { hydrateAvatar(it, session.accessToken) }
@@ -184,7 +184,8 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
         dateOfBirth: String, anniversaryDate: String, relationshipStatus: String,
         partnerName: String, hometown: String, currentCity: String, education: String, work: String, interests: String,
         showDateOfBirth: Boolean, showAnniversaryDate: Boolean, showRelationshipStatus: Boolean,
-        showHometown: Boolean, showCurrentCity: Boolean, showEducation: Boolean, showWork: Boolean, showInterests: Boolean
+        showHometown: Boolean, showCurrentCity: Boolean, showEducation: Boolean, showWork: Boolean, showInterests: Boolean,
+        receiveBirthdayGreetings: Boolean, receiveAnniversaryGreetings: Boolean, timezoneName: String
     ) = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("bio", bio.trim().take(500)).put("is_private", isPrivate).put("preferred_language", language)
@@ -197,6 +198,9 @@ class DashboardRepository(private val client: OkHttpClient = OkHttpClient()) {
             .put("show_relationship_status", showRelationshipStatus).put("show_hometown", showHometown)
             .put("show_current_city", showCurrentCity).put("show_education", showEducation)
             .put("show_work", showWork).put("show_interests", showInterests)
+            .put("receive_birthday_greetings", receiveBirthdayGreetings)
+            .put("receive_anniversary_greetings", receiveAnniversaryGreetings)
+            .put("timezone_name", timezoneName.take(80))
         request("profiles?id=eq.${session.userId}", session.accessToken, "PATCH", payload.toString(), "return=minimal")
     }
 
