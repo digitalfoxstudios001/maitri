@@ -25,6 +25,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -89,6 +91,7 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
     var showComposer by remember { mutableStateOf(false) }
     var postText by remember { mutableStateOf("") }
     var postAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var previewAttachmentIndex by remember { mutableIntStateOf(-1) }
     var posting by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf(false) }
     var updateChecking by remember { mutableStateOf(false) }
@@ -330,35 +333,66 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
                     }
                     if (postAttachments.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${postAttachments.size} attachment(s)", color = Navy, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text("MEDIA PREVIEW", color = Navy, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Text("${postAttachments.size} item(s) selected · Tap a photo to preview", color = Muted, fontSize = 10.sp)
+                            }
                             TextButton(onClick = { postAttachments = emptyList() }, enabled = !posting) {
                                 Text("Remove all", color = Color(0xFF9C3D32), fontSize = 11.sp)
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            postAttachments.take(5).forEachIndexed { index, uri ->
-                                Box {
-                                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF1EBDD)) {
-                                        if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
-                                            AsyncImage(model = uri, contentDescription = "Selected attachment",
-                                                modifier = Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8DDF8))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                postAttachments.forEachIndexed { index, uri ->
+                                    val isImage = context.contentResolver.getType(uri)?.startsWith("image/") == true
+                                    Box(
+                                        modifier = Modifier.width(132.dp).height(158.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xFFF3EFF9))
+                                    ) {
+                                        if (isImage) {
+                                            AsyncImage(
+                                                model = uri,
+                                                contentDescription = "Preview selected photo",
+                                                modifier = Modifier.fillMaxSize().clickable { previewAttachmentIndex = index },
+                                                contentScale = ContentScale.Crop
+                                            )
+                                            Surface(
+                                                modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
+                                                color = Color.Black.copy(alpha = .58f),
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Text("Preview", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = Color.White, fontSize = 10.sp)
+                                            }
                                         } else {
-                                            Column(Modifier.size(58.dp).padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center) {
-                                                Icon(Icons.Default.InsertDriveFile, null, tint = Navy)
-                                                Text("File", fontSize = 9.sp, color = Muted)
+                                            Column(
+                                                Modifier.fillMaxSize().padding(10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(Icons.Default.InsertDriveFile, null, tint = Navy, modifier = Modifier.size(34.dp))
+                                                Text("File attachment", color = Muted, fontSize = 10.sp)
                                             }
                                         }
+                                        IconButton(
+                                            onClick = { postAttachments = postAttachments.filterIndexed { i, _ -> i != index } },
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(30.dp)
+                                                .background(Color.White.copy(alpha = .92f), CircleShape),
+                                            enabled = !posting
+                                        ) {
+                                            Icon(Icons.Default.Close, "Remove attachment", tint = Color(0xFF9C3D32), modifier = Modifier.size(17.dp))
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { postAttachments = postAttachments.filterIndexed { i, _ -> i != index } },
-                                        modifier = Modifier.align(Alignment.TopEnd).size(20.dp), enabled = !posting
-                                    ) { Icon(Icons.Default.Cancel, "Remove attachment", tint = Color(0xFF9C3D32), modifier = Modifier.size(17.dp)) }
                                 }
                             }
                         }
-                        if (postAttachments.size > 5) Text("+${postAttachments.size - 5} more files selected", color = Muted, fontSize = 10.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
@@ -392,6 +426,48 @@ fun MaitriDashboard(session: AuthSession, repository: DashboardRepository, onLog
             }
         }
     }
+    if (previewAttachmentIndex in postAttachments.indices &&
+        context.contentResolver.getType(postAttachments[previewAttachmentIndex])?.startsWith("image/") == true
+    ) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { previewAttachmentIndex = -1 },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = .96f)),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = postAttachments[previewAttachmentIndex],
+                    contentDescription = "Full-screen selected photo preview",
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(.82f).padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Fit
+                )
+                IconButton(
+                    onClick = { previewAttachmentIndex = -1 },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(18.dp)
+                        .background(Color.White.copy(alpha = .16f), CircleShape)
+                ) { Icon(Icons.Default.Close, "Close preview", tint = Color.White) }
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { previewAttachmentIndex = (previewAttachmentIndex - 1 + postAttachments.size) % postAttachments.size },
+                        enabled = postAttachments.size > 1
+                    ) { Icon(Icons.Default.ChevronLeft, "Previous image", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                    Text("${previewAttachmentIndex + 1} / ${postAttachments.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    IconButton(
+                        onClick = { previewAttachmentIndex = (previewAttachmentIndex + 1) % postAttachments.size },
+                        enabled = postAttachments.size > 1
+                    ) { Icon(Icons.Default.ChevronRight, "Next image", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = Cream,
         bottomBar = {
