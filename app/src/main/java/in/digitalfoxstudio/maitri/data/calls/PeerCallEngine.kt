@@ -28,12 +28,12 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Peer-to-peer media engine. Uses public STUN only: no paid media relay/service.
- * Some carrier/NAT combinations may prevent a direct connection without TURN.
+ * Peer-to-peer media engine configured with Metered STUN/TURN relay servers.
  */
 class PeerCallEngine(
     private val context: Context,
     private val videoEnabled: Boolean,
+    private val iceServers: List<PeerConnection.IceServer>,
     private val onLocalIceCandidate: (IceCandidate) -> Unit,
     private val onRemoteVideoTrack: (VideoTrack) -> Unit,
     private val onConnectionState: (PeerConnection.IceConnectionState) -> Unit
@@ -87,10 +87,7 @@ class PeerCallEngine(
     }
 
     private fun createPeer() {
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-        )
+        require(iceServers.isNotEmpty()) { "TURN relay configuration is missing." }
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
