@@ -29,7 +29,9 @@ import `in`.digitalfoxstudio.maitri.data.auth.AuthSession
 import `in`.digitalfoxstudio.maitri.data.calls.CallSignalingRepository
 import `in`.digitalfoxstudio.maitri.data.calls.PeerCallEngine
 import `in`.digitalfoxstudio.maitri.notifications.PushDispatchRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -192,7 +194,7 @@ fun PeerCallScreen(
         onDispose {
             val activeEngine = engine
             if (activeEngine != null) {
-                scope.launch(Dispatchers.IO) { runCatching { activeEngine.close() } }
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { activeEngine.close() } }
             }
         }
     }
@@ -210,6 +212,7 @@ fun PeerCallScreen(
                     AndroidView(
                         factory = { ctx -> SurfaceViewRenderer(ctx).apply { init(engine?.eglBase?.eglBaseContext, null); setEnableHardwareScaler(true); track.addSink(this) } },
                         update = { track.addSink(it) },
+                        onRelease = { view -> track.removeSink(view); view.release() },
                         modifier = Modifier.fillMaxSize()
                     )
                 } ?: Box(Modifier.fillMaxSize().background(Color(0xFF1D3D66)), contentAlignment = Alignment.Center) {
@@ -219,6 +222,7 @@ fun PeerCallScreen(
                     AndroidView(
                         factory = { ctx -> SurfaceViewRenderer(ctx).apply { init(engine?.eglBase?.eglBaseContext, null); setEnableHardwareScaler(true); track.addSink(this) } },
                         update = { track.addSink(it) },
+                        onRelease = { view -> track.removeSink(view); view.release() },
                         modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(width = 112.dp, height = 154.dp)
                     )
                 }
