@@ -1356,6 +1356,8 @@ private fun ProfileContent(
     var showEducation by remember(profile.optBoolean("show_education")) { mutableStateOf(profile.optBoolean("show_education")) }
     var showWork by remember(profile.optBoolean("show_work")) { mutableStateOf(profile.optBoolean("show_work")) }
     var showInterests by remember(profile.optBoolean("show_interests")) { mutableStateOf(profile.optBoolean("show_interests")) }
+    var receiveBirthdayGreetings by remember(profile.optBoolean("receive_birthday_greetings")) { mutableStateOf(profile.optBoolean("receive_birthday_greetings")) }
+    var receiveAnniversaryGreetings by remember(profile.optBoolean("receive_anniversary_greetings")) { mutableStateOf(profile.optBoolean("receive_anniversary_greetings")) }
     var galleryImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var galleryPreview by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -1453,6 +1455,17 @@ private fun ProfileContent(
                             Switch(checked = setting.first, onCheckedChange = setting.second)
                         }
                     }
+                    Text("Birthday and anniversary greetings", color = Navy, fontWeight = FontWeight.SemiBold)
+                    Text("Allow Maitri to notify your accepted friends on these dates. Both are off until you opt in.", color = Muted, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Birthday greetings", color = Navy, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = receiveBirthdayGreetings, onCheckedChange = { receiveBirthdayGreetings = it })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Anniversary greetings", color = Navy, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = receiveAnniversaryGreetings, onCheckedChange = { receiveAnniversaryGreetings = it })
+                    }
+                    Text("Timezone: ${java.util.TimeZone.getDefault().id}", color = Muted, fontSize = 11.sp)
                     Text("Dates use YYYY-MM-DD. Leave a date blank if you do not want to share it.", color = Muted, fontSize = 10.sp)
                     Text("Time zone", color = Navy, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -1473,7 +1486,7 @@ private fun ProfileContent(
                 TextButton(enabled = !saving, onClick = {
                     saving = true
                     scope.launch {
-                        runCatching { repository.updateProfile(session, bio, privateProfile, language, dateOfBirth, anniversaryDate, relationshipStatus, partnerName, hometown, currentCity, education, work, interests, showDateOfBirth, showAnniversaryDate, showRelationshipStatus, showHometown, showCurrentCity, showEducation, showWork, showInterests) }
+                        runCatching { repository.updateProfile(session, bio, privateProfile, language, dateOfBirth, anniversaryDate, relationshipStatus, partnerName, hometown, currentCity, education, work, interests, showDateOfBirth, showAnniversaryDate, showRelationshipStatus, showHometown, showCurrentCity, showEducation, showWork, showInterests, receiveBirthdayGreetings, receiveAnniversaryGreetings, java.util.TimeZone.getDefault().id) }
                             .onSuccess { message = "Profile settings saved."; showSettings = false; onRefresh() }
                             .onFailure { message = it.message ?: "Could not save profile settings." }
                         saving = false
