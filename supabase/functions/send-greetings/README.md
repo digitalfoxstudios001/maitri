@@ -13,7 +13,7 @@ Deploy `send-greetings` with JWT verification disabled only because it authentic
 
 ## Scheduling
 
-Enable the Supabase `pg_cron` and `pg_net` extensions. Store the function URL and cron secret in Vault, then schedule once daily (UTC cadence; each profile is checked against its own local calendar date):
+Enable the Supabase `pg_cron` and `pg_net` extensions. Store the function URL and cron secret in Vault, then schedule hourly (the function checks each profile against its own local calendar date; hourly execution ensures dates are covered across timezones):
 
 ```sql
 select vault.create_secret('https://YOUR_PROJECT_REF.supabase.co/functions/v1/send-greetings', 'maitri_greetings_url');
@@ -21,7 +21,7 @@ select vault.create_secret('YOUR_LONG_RANDOM_SECRET', 'maitri_greetings_secret')
 
 select cron.schedule(
   'maitri-daily-greetings',
-  '0 0 * * *',
+  '0 * * * *',
   $$ select net.http_post(
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'maitri_greetings_url'),
     headers := jsonb_build_object(
